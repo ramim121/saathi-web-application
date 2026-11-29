@@ -102,7 +102,7 @@ export function maturityDate(start: string | Date | null | undefined, duration: 
         if (Number.isNaN(parsed.getTime())) return null;
         return maturityDate(parsed.toISOString(), duration, tenure);
     }
-    const months = tenure === 'years' ? Number(duration) * 12 : Number(duration);
+    const months = /^year/i.test(String(tenure ?? '')) ? Number(duration) * 12 : Number(duration);
     const y = Number(m[1]);
     const mo = Number(m[2]) - 1 + months;
     const d = Number(m[3]);

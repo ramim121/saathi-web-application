@@ -1,6 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import sequelize from '@/config/db';
 import { ACTIVE, CANCELLED, MATURED_OPEN, PAID_OUT, ROLLED_OVER, type LineStatus } from '@/utils/lifecycleShared';
+import { maturityDate as computeMaturity } from '@/utils/lifecycleShared';
 
 /**
  * Data behind the investor report (/reports/investors).
@@ -240,12 +241,8 @@ function stateOf(l: RawLine): LineState {
 
 /** `YYYY-MM-DD` plus a term, in UTC — the same arithmetic the bookings API uses. */
 function addTerm(start: string | null, duration: number | null, tenure: string | null): string | null {
-    if (!start || !duration) return null;
-    const [y, m, d] = start.split('-').map(Number);
-    const date = new Date(Date.UTC(y, m - 1, d));
-    if (tenure === 'years') date.setUTCFullYear(date.getUTCFullYear() + duration);
-    else date.setUTCMonth(date.getUTCMonth() + duration);
-    return date.toISOString().slice(0, 10);
+    // One maturity rule everywhere (utils/lifecycleShared.ts).
+    return computeMaturity(start, duration, tenure);
 }
 
 const todayUtc = () => new Date().toISOString().slice(0, 10);

@@ -3,6 +3,7 @@ import { User, ProjectPartner, ProjectPartnerInvestor, Project, ProjectInvestor,
 import { withCors, requireUser, canAccess } from '@/utils/auth';
 import { publicPartnerAttributes } from '@/utils/publicFields';
 import { holdFields } from '@/utils/bookingHolds';
+import { maturityDate as computeMaturity } from '@/utils/lifecycleShared';
 
 /**
  * An investor's investments — the app's My Investments, My Invested Projects
@@ -65,27 +66,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse): Promise<void>
                 const duration = investment.ProjectPartnerInvestors?.[0]?.ProjectPartner?.Project?.duration || 0;
                 const tenure = investment.ProjectPartnerInvestors?.[0]?.ProjectPartner?.Project?.tenure || 'months';
 
-                let projectStartDate = null;
-                let projectEndDate = null;
-
-                // const endDate = investment.ProjectInvestmentBooking?.ProjectInvestmentBookingStatuses?.[0]?.dataValues.createdAt
-                //     ? new Date(investment.ProjectInvestmentBooking?.ProjectInvestmentBookingStatuses?.[0]?.dataValues.createdAt)
-                //     : null;
-
-                const endDate = new Date(investmentDate);
-
-                if (endDate) {
-                    if (tenure === 'months') {
-                        endDate.setMonth(endDate.getMonth() + duration); // Add months to investmentDate
-                        projectStartDate = investmentDate.toISOString().split('T')[0]; // Format as 'YYYY-MM-DD'
-                        projectEndDate = endDate.toISOString().split('T')[0]; // Format as 'YYYY-MM-DD'
-                    }
-                    else if (tenure === 'years') {
-                        endDate.setFullYear(endDate.getFullYear() + duration); // Add years to investmentDate
-                        projectStartDate = investmentDate.toISOString().split('T')[0]; // Format as 'YYYY-MM-DD'
-                        projectEndDate = endDate.toISOString().split('T')[0]; // Format as 'YYYY-MM-DD'
-                    }
-                }
+                // One maturity rule everywhere (utils/lifecycleShared.ts).
+                const projectStartDate = !Number.isNaN(investmentDate.getTime()) ? investmentDate.toISOString().split('T')[0] : null;
+                const projectEndDate = projectStartDate ? computeMaturity(projectStartDate, duration, tenure) : null;
 
                 const json = investment.toJSON();
                 // The booking's payment deadline and derived state (utils/bookingHolds.ts).

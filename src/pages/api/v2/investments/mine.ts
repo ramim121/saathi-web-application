@@ -13,6 +13,7 @@ import {
 import { withCors, requireUser, type AuthContext } from '@/utils/auth';
 import { publicPartnerAttributes } from '@/utils/publicFields';
 import { holdFields } from '@/utils/bookingHolds';
+import { maturityDate as computeMaturity } from '@/utils/lifecycleShared';
 
 /**
  * The signed-in investor's portfolio — the website's "My investments" source.
@@ -88,17 +89,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse, auth: AuthCont
             const duration = project?.duration || 0;
             const tenure = project?.tenure || 'months';
 
-            let projectStartDate: string | null = null;
-            let projectEndDate: string | null = null;
-
-            const endDate = new Date(investmentDate);
-            if (!Number.isNaN(endDate.getTime())) {
-                if (tenure === 'years') endDate.setFullYear(endDate.getFullYear() + duration);
-                else endDate.setMonth(endDate.getMonth() + duration);
-
-                projectStartDate = investmentDate.toISOString().split('T')[0];
-                projectEndDate = endDate.toISOString().split('T')[0];
-            }
+            // One maturity rule everywhere (utils/lifecycleShared.ts).
+            const projectStartDate: string | null = !Number.isNaN(investmentDate.getTime()) ? investmentDate.toISOString().split('T')[0] : null;
+            const projectEndDate: string | null = projectStartDate ? computeMaturity(projectStartDate, duration, tenure) : null;
 
             const json = investment.toJSON();
             // The booking's payment deadline and derived state (utils/bookingHolds.ts).

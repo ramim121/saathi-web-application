@@ -1,3 +1,4 @@
+import { maturityDate as computeMaturity } from '@/utils/lifecycleShared';
 /**
  * Reinvesting a matured investment: the arithmetic, in one place.
  *
@@ -163,9 +164,6 @@ export function defaultUnits(input: Omit<ReinvestInput, 'units'>): number {
 
 /** `YYYY-MM-DD` plus a project term, in UTC (the arithmetic the reports use). */
 export function addTerm(start: string, duration: number, tenure: string | null | undefined): string {
-    const [y, m, d] = start.slice(0, 10).split('-').map(Number);
-    const date = new Date(Date.UTC(y, m - 1, d));
-    if (tenure === 'years') date.setUTCFullYear(date.getUTCFullYear() + duration);
-    else date.setUTCMonth(date.getUTCMonth() + duration);
-    return date.toISOString().slice(0, 10);
+    // One maturity rule everywhere (utils/lifecycleShared.ts).
+    return computeMaturity(start.slice(0, 10), duration, tenure) ?? start.slice(0, 10);
 }
