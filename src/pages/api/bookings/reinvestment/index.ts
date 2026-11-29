@@ -7,9 +7,11 @@ import BookingStatusEntry from '@/utils/BookingStatusEntry';
 import ProjectInvestorStatusEntry from '@/utils/ProjectInvestorStatusEntry';
 import { generateNotification } from '@/notifications';
 import { addTerm, planReinvestment, REINVEST_MODES, type ReinvestMode } from '@/utils/reinvestment';
-import { balanceOf, loadReinvestSource, nextBookingRef } from '@/utils/reinvestmentServer';
+import { balanceOf, loadReinvestSource } from '@/utils/reinvestmentServer';
+import { createWithBookingRef } from '@/utils/bookingRef';
 import { planReinvestAllocation } from '@/utils/reinvestAllocation';
 import { lockProjects } from '@/utils/partnerCapacity';
+import { transitionLine } from '@/utils/lifecycle';
 import { newBookingDueDate } from '@/utils/bookingHolds';
 import { formatDue } from '@/utils/bookingHoldsShared';
 
@@ -104,21 +106,11 @@ async function handler(req: NextApiRequest, res: NextApiResponse, auth: AuthCont
         if (startDate && startDate > todayUtc()) throw Object.assign(new Error('The start date cannot be in the future.'), { status: 400 });
         const profitPct = input.profitPercentage ?? (source.capital > 0 ? Math.round((input.profitAmount / source.capital) * 10000) / 100 : 0);
         const sourceRef = source.booking?.bookingId || `line ${input.idProjectInvestors}`;
-        const ref = await nextBookingRef(transaction);
-
-        // 1. The matured line is closed as reinvested, with its actual profit.
-        const sourceStatus = input.mode === 'capital_only' ? 'reinvested_capital' : 'reinvested_full';
-        source.line.investmentStatus = sourceStatus as any;
-        source.line.actualProfitAmount = input.profitAmount as any;
-        source.line.actualProfitPercentage = profitPct as any;
-        await source.line.save({ transaction });
-        const how = input.mode === 'capital_only' ? 'capital only' : input.mode === 'capital_profit' ? 'capital and profit' : `capital and profit with a top-up of BDT ${fmt(plan.topUp)}`;
-        await ProjectInvestorStatusEntry(sourceStatus, input.idProjectInvestors, auth.idUsers, `Reinvested (${how}) into booking #${ref}`, transaction);
-
-        // 2. The new booking on the investor's account.
-        const booking = await (ProjectInvestmentBooking as any).create({
+        // 1. The new booking on the investor's account.
+        // The next free booking reference (utils/bookingRef.ts).
+        const { ref, result: booking } = await createWithBookingRef(transaction, (nextRef): Promise<any> => (ProjectInvestmentBooking as any).create({
             idUsers,
-            bookingId: ref,
+            bookingId: nextRef,
             paymentConfirmationStatus: topUpDue ? 'pending' : 'confirmed',
             // A top-up has the same payment window as any booking. If it is not
             // paid in time, the expiry job cancels it and undoReinvestment
@@ -134,8 +126,17 @@ async function handler(req: NextApiRequest, res: NextApiResponse, auth: AuthCont
             // No new money moved, so the matured booking's receipt stands for it
             // (as reinvest.ts did). A top-up needs its own receipt.
             proofOfPayment: topUpDue ? null : source.booking?.proofOfPayment || null,
-        }, { transaction });
+        }, { transaction }));
         const idBooking = booking.idProjectInvestmentBookings;
+
+        // 2. The matured line is closed as reinvested, with its actual profit.
+        const sourceStatus = input.mode === 'capital_only' ? 'reinvested_capital' : 'reinvested_full';
+        const how = input.mode === 'capital_only' ? 'capital only' : input.mode === 'capital_profit' ? 'capital and profit' : `capital and profit with a top-up of BDT ${fmt(plan.topUp)}`;
+        await transitionLine(input.idProjectInvestors, sourceStatus, auth.idUsers, transaction, {
+            set: { actualProfitAmount: input.profitAmount, actualProfitPercentage: profitPct },
+            remarks: `Reinvested (${how}) into booking #${ref}`,
+        });
+
         await BookingStatusEntry('placed', idBooking, auth.idUsers, `Reinvestment of booking #${sourceRef}`, transaction);
         if (!topUpDue) await BookingStatusEntry('confirmed', idBooking, auth.idUsers, 'Reinvestment with no new money: confirmed at once', transaction);
 

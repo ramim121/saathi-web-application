@@ -5,7 +5,7 @@ import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '@/config/constants';
 import JWTPayload from '@/types/JWTPayload';
 import BookingStatusEntry from '@/utils/BookingStatusEntry';
-import ProjectInvestorStatusEntry from '@/utils/ProjectInvestorStatusEntry';
+import { transitionLine } from '@/utils/lifecycle';
 import { undoReinvestment } from '@/utils/reinvestmentServer';
 import Cors from 'micro-cors';
 
@@ -106,9 +106,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
 
             for (const investor of projectInvestor) {
                 if (investor.investmentStatus === 'cancelled') continue;
-                investor.investmentStatus = 'cancelled';
-                await investor.save({ transaction });
-                await ProjectInvestorStatusEntry('cancelled', investor.idProjectInvestors as number, userInfo.idUsers, String(remarks).slice(0, 500), transaction);
+                await transitionLine(investor.idProjectInvestors as number, 'cancelled', userInfo.idUsers, transaction, { remarks: String(remarks) });
             }
 
             // A reinvestment's money came from a matured investment: give it back

@@ -8,6 +8,7 @@ import JWTPayload from '@/types/JWTPayload';
 import { safeOrder } from '@/utils/order';
 import { likePattern, numberIn, searchTerm, sqlLike } from '@/utils/listSearch';
 import { HOLD_FILTERS, holdFields, holdFilterSql, receiptSinceSql, type HoldFilter } from '@/utils/bookingHolds';
+import { maturityDate as computeMaturity } from '@/utils/lifecycleShared';
 const cors = Cors({
 	origin: '*',
 	allowMethods: ['GET', 'POST', 'OPTIONS', 'PUT'],
@@ -120,19 +121,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
 					const duration = projectInvestor.Project?.duration || 0;
 					const tenure = projectInvestor.Project?.tenure || 'months';
 
-					let projectStartDate = null;
-					let maturityDate = null;
-
-					if (investmentDate) {
-						const endDate = new Date(investmentDate);
-						if (tenure === 'months') {
-							endDate.setMonth(endDate.getMonth() + duration);
-						} else if (tenure === 'years') {
-							endDate.setFullYear(endDate.getFullYear() + duration);
-						}
-						projectStartDate = investmentDate.toISOString().split('T')[0];
-						maturityDate = endDate.toISOString().split('T')[0];
-					}
+					// One maturity rule everywhere (utils/lifecycleShared.ts).
+					const projectStartDate = investmentDate && !Number.isNaN(investmentDate.getTime()) ? investmentDate.toISOString().split('T')[0] : null;
+					const maturityDate = projectStartDate ? computeMaturity(projectStartDate, duration, tenure) : null;
 
 					return {
 						...projectInvestor,

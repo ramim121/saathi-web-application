@@ -1,3 +1,4 @@
+import { maturityDate as computeMaturity } from '@/utils/lifecycleShared';
 
 // Define the allowed tenure types
 type TenureType = 'months' | 'years';
@@ -22,19 +23,11 @@ export function calculateMaturityDate(
         throw new Error('Invalid investment date');
     }
 
-    // Create a new date object for maturity calculation
-    const maturityDate = new Date(startDate);
-
-    // Add duration based on tenure type
-    if (tenureType === 'months') {
-        maturityDate.setMonth(maturityDate.getMonth() + investmentDuration);
-    } else if (tenureType === 'years') {
-        maturityDate.setFullYear(maturityDate.getFullYear() + investmentDuration);
-    } else {
+    if (tenureType !== 'months' && tenureType !== 'years') {
         throw new Error('Invalid tenure type. Must be "months" or "years"');
     }
-
-    return maturityDate;
+    // One maturity rule everywhere (utils/lifecycleShared.ts): UTC, clamped at month end.
+    return new Date(`${computeMaturity(startDate, investmentDuration, tenureType)}T00:00:00Z`);
 }
 
 // Helper function to format date nicely

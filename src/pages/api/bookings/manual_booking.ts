@@ -10,6 +10,7 @@ import { generateNotification } from '@/notifications';
 import BookingStatusEntry from '@/utils/BookingStatusEntry';
 import { CapacityError, planBooking } from '@/utils/partnerCapacity';
 import { newBookingDueDate } from '@/utils/bookingHolds';
+import { createWithBookingRef } from '@/utils/bookingRef';
 import { formatDue } from '@/utils/bookingHoldsShared';
 
 const cors = Cors({
@@ -116,18 +117,18 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
             // Limits and partners are settled first, under a lock on the projects.
             const planned = await planBooking(projects, investorVerification.idUsers!, transaction, { strict: true });
 
-            const maximumBookingId = await ProjectInvestmentBooking.max('bookingId', { transaction });
-            const bookingId = (maximumBookingId ? parseInt(String(maximumBookingId)) + 1 : 1).toString().padStart(6, '0');
-
             // Units are held until the end of the Nth day, Dhaka time; an
             // unpaid booking is cancelled after that (utils/bookingHolds.ts).
             const paymentDueAt = newBookingDueDate();
-            projectInvestmentBooking = await ProjectInvestmentBooking.create({
+            // The next free booking reference (utils/bookingRef.ts).
+            const created = await createWithBookingRef(transaction, (ref) => ProjectInvestmentBooking.create({
                 idUsers: investorVerification.idUsers,
-                bookingId: bookingId,
+                bookingId: ref,
                 paymentConfirmationStatus: 'pending',
                 paymentDueAt,
-            }, { transaction });
+            }, { transaction }));
+            const bookingId = created.ref;
+            projectInvestmentBooking = created.result;
 
             const projectForNotifications = [];
             let totalAmount = 0;
@@ -178,7 +179,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
                 }
             }
 
-            const bookingStatus = await BookingStatusEntry('placed', projectInvestmentBooking.idProjectInvestmentBookings!, investorVerification.idUsers!, '', transaction);
+            // The admin placed it, so the history names the admin (problem P12:
+            // it named the investor, as if they had booked it themselves).
+            const bookingStatus = await BookingStatusEntry('placed', projectInvestmentBooking.idProjectInvestmentBookings!, userInfo.idUsers, `Placed by an admin for the investor`, transaction);
             if (!bookingStatus) {
                 throw new Error('Error in booking placed');
             }

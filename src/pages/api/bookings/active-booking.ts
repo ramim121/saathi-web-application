@@ -13,6 +13,7 @@ import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '@/config/constants';
 import JWTPayload from '@/types/JWTPayload';
 import { searchTerm } from '@/utils/listSearch';
+import { maturityDate as computeMaturity } from '@/utils/lifecycleShared';
 
 const cors = Cors({
     origin: '*',
@@ -118,11 +119,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
             const tenure = data.Project?.tenure?.toLowerCase();
 
             if (paymentDate && duration && tenure) {
-                const date = new Date(paymentDate);
-                if (tenure === "months" || tenure === "month") date.setMonth(date.getMonth() + duration);
-                else if (tenure === "years" || tenure === "year") date.setFullYear(date.getFullYear() + duration);
-                else if (tenure === "days" || tenure === "day") date.setDate(date.getDate() + duration);
-                maturityDate = date.toISOString().split("T")[0];
+                // One maturity rule everywhere (utils/lifecycleShared.ts).
+                maturityDate = computeMaturity(new Date(paymentDate), duration, tenure) ?? "-";
             }
 
             let remainingDays: number | null = null;

@@ -15,6 +15,10 @@ export default interface ProjectInvestor {
     updatedAt?: string;
     actualProfitPercentage: number;
     actualProfitAmount: number;
+    /** Migration 018: when, how much and the bank reference of the payout. */
+    paidOutAt?: string | null;
+    paidOutAmount?: number | string | null;
+    paidOutReference?: string | null;
     Project: Project;
     User: User;
     ProjectPartnerInvestors: ProjectPartnerInvestor[];

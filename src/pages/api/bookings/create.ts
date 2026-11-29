@@ -10,6 +10,7 @@ import { generateNotification } from '@/notifications';
 import BookingStatusEntry from '@/utils/BookingStatusEntry';
 import { CapacityError, planBooking } from '@/utils/partnerCapacity';
 import { newBookingDueDate } from '@/utils/bookingHolds';
+import { createWithBookingRef } from '@/utils/bookingRef';
 import { formatDue } from '@/utils/bookingHoldsShared';
 import { idempotencyKey, beginIdempotent, finishIdempotent, abandonIdempotent } from '@/utils/idempotency';
 
@@ -161,18 +162,18 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
             // Limits and partners are settled first, under a lock on the projects.
             const planned = await planBooking(projects, userInfo.idUsers, transaction);
 
-            const maximumBookingId = await ProjectInvestmentBooking.max('bookingId', { transaction });
-            const bookingId = (maximumBookingId ? parseInt(String(maximumBookingId)) + 1 : 1).toString().padStart(6, '0');
-
             // Units are held until the end of the Nth day, Dhaka time; an
             // unpaid booking is cancelled after that (utils/bookingHolds.ts).
             const paymentDueAt = newBookingDueDate();
-            projectInvestmentBooking = await ProjectInvestmentBooking.create({
+            // The next free booking reference (utils/bookingRef.ts).
+            const created = await createWithBookingRef(transaction, (ref) => ProjectInvestmentBooking.create({
                 idUsers: userInfo.idUsers,
-                bookingId: bookingId,
+                bookingId: ref,
                 paymentConfirmationStatus: 'pending',
                 paymentDueAt,
-            }, { transaction });
+            }, { transaction }));
+            const bookingId = created.ref;
+            projectInvestmentBooking = created.result;
 
             const projectForNotifications = [];
             let totalAmount = 0;

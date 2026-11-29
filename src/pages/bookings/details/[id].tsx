@@ -11,10 +11,12 @@ import { API_URL } from '@/config/public';
 import { getCookie } from '@/utils/GetCookie';
 import { isProofSubmitted } from '@/utils/bookingStatus';
 import { DHAKA_OFFSET_MS, formatDue, timeLeft } from '@/utils/bookingHoldsShared';
+import { CLOSED, MATURED_OPEN } from '@/utils/lifecycleShared';
 import {
     ArrowLeft,
     ArrowUpRight,
     Ban,
+    Banknote,
     BellRing,
     CalendarClock,
     Check,
@@ -102,6 +104,10 @@ interface InvestmentLine {
     maturityDate: string;
     actualProfitPercentage: number;
     actualProfitAmount: number;
+    /** Set by "Mark paid out" (migration 018). */
+    paidOutAt?: string | null;
+    paidOutAmount?: number | string | null;
+    paidOutReference?: string | null;
     ProjectPartnerInvestors: {
         ProjectPartner: {
             User: {
@@ -181,7 +187,7 @@ function lineFigures(line: InvestmentLine) {
 }
 
 /** A line that has finished one way or another: no more notices or payouts. */
-const CLOSED_LINE = ['cancelled', 'withdrawn', 'reinvested_full', 'reinvested_capital', 'reinvested_profit'];
+const CLOSED_LINE: string[] = CLOSED;
 
 const METHOD_LABEL: Record<string, string> = { cheque: 'Cheque', beftn: 'BEFTN', rtgs: 'RTGS', npsb: 'NPSB', cash: 'Cash' };
 
@@ -352,6 +358,9 @@ function Details() {
     const [loadFailed, setLoadFailed] = useState<boolean>(false);
     const [tab, setTab] = useState<'overview' | 'activity'>('overview');
     const [approverModalShow, setApproverModalShow] = useState<boolean>(false);
+    /** The Confirm payment form in "Record payment" mode: receipt + confirmation in one step. */
+    const [recordMode, setRecordMode] = useState<boolean>(false);
+    const [recordFile, setRecordFile] = useState<File | null>(null);
     const [liveUpdateModalShow, setLiveUpdateModalShow] = useState<boolean>(false);
     const [liveUpdateListModalShow, setLiveUpdateListModalShow] = useState<boolean>(false);
     const [liveUpdateListLoading, setLiveUpdateListLoading] = useState<boolean>(false);
@@ -693,7 +702,34 @@ function Details() {
             preConfirm: async () => {
                 try {
                     formData.bookingId = details.bookingId;
-                    let res = await fetch(API_URL + 'api/bookings/confirm', putRequestOptions(formData));
+                    // Record payment: the receipt and the confirmation in one request
+                    // (api/bookings/record-payment); otherwise confirm the receipt under review.
+                    const send = async (rebalance: boolean) => {
+                        if (!recordMode) {
+                            return fetch(API_URL + 'api/bookings/confirm', putRequestOptions(rebalance ? { ...formData, rebalance: true } : formData));
+                        }
+                        const fd = new FormData();
+                        const f = formData as any;
+                        fd.append('bookingId', String(details.bookingId));
+                        fd.append('paymentMethod', String(f.paymentMethod?.value ?? ''));
+                        fd.append('paymentDate', String(f.paymentDate ?? ''));
+                        fd.append('paymentAmount', String(f.paymentAmount ?? ''));
+                        fd.append('transactionId', String(f.transactionId ?? ''));
+                        if (f.collectionDate) fd.append('collectionDate', String(f.collectionDate));
+                        if (f.collectionLocation) fd.append('collectionLocation', String(f.collectionLocation));
+                        if (rebalance) fd.append('rebalance', 'true');
+                        if (recordFile) fd.append('proofOfPayment', recordFile);
+                        return fetch(API_URL + 'api/bookings/record-payment', {
+                            method: 'POST',
+                            headers: { Authorization: 'Bearer ' + getCookie('saathi-token') },
+                            body: fd,
+                        });
+                    };
+                    if (recordMode && !recordFile) {
+                        Swal.fire({ icon: 'error', title: 'Attach the receipt', text: 'Record payment needs the receipt file (JPEG, PNG or PDF).' });
+                        return;
+                    }
+                    let res = await send(false);
                     let body = await res.json();
 
                     // A partner filled up after this booking was made: offer to
@@ -711,7 +747,7 @@ function Details() {
                             cancelButtonText: 'Go back',
                         });
                         if (!answer.isConfirmed) return;
-                        res = await fetch(API_URL + 'api/bookings/confirm', putRequestOptions({ ...formData, rebalance: true }));
+                        res = await send(true);
                         body = await res.json();
                     }
 
@@ -719,10 +755,11 @@ function Details() {
                         Swal.fire({
                             icon: 'success',
                             title: 'Success',
-                            text: body.moves?.length ? 'Booking confirmed, and the units moved to partners with room.' : 'Booking confirmed successfully!',
+                            text: body.moves?.length ? 'Booking confirmed, and the units moved to partners with room.' : recordMode ? 'Payment recorded and booking confirmed.' : 'Booking confirmed successfully!',
                         });
                         setReload(true);
                         setApproverModalShow(false);
+                        setRecordFile(null);
                     } else {
                         Swal.fire({
                             icon: 'error',
@@ -842,6 +879,52 @@ function Details() {
         });
     };
 
+
+    /** A matured line was paid out: date, amount and bank reference (api/bookings/mark-paid-out). */
+    const handleMarkPaidOut = (idProjectInvestors: number, projectName: string, suggested: number) => {
+        const todayDhaka = new Date(Date.now() + DHAKA_OFFSET_MS).toISOString().slice(0, 10);
+        Swal.fire({
+            title: 'Mark paid out',
+            html:
+                `<p style="font-size:14px;margin:0 0 8px">${projectName.replace(/[<>&]/g, '')}: record the payout sent to the investor. The investment then shows as Paid out.</p>` +
+                `<label style="display:block;text-align:left;font-size:13px;margin:8px 0 2px">Paid on</label>` +
+                `<input id="po-date" type="date" class="swal2-input" style="margin:0;width:100%" max="${todayDhaka}" value="${todayDhaka}">` +
+                `<label style="display:block;text-align:left;font-size:13px;margin:8px 0 2px">Amount paid (BDT)</label>` +
+                `<input id="po-amount" type="number" step="0.01" min="0" class="swal2-input" style="margin:0;width:100%" value="${suggested ? Math.round(suggested * 100) / 100 : ''}">` +
+                `<label style="display:block;text-align:left;font-size:13px;margin:8px 0 2px">Bank / transaction reference</label>` +
+                `<input id="po-ref" class="swal2-input" style="margin:0;width:100%" maxlength="100" placeholder="e.g. BEFTN 0012345">`,
+            showCancelButton: true,
+            confirmButtonText: 'Mark paid out',
+            showLoaderOnConfirm: true,
+            allowOutsideClick: false,
+            preConfirm: async () => {
+                const paidOn = (document.getElementById('po-date') as HTMLInputElement | null)?.value ?? '';
+                const amount = Number((document.getElementById('po-amount') as HTMLInputElement | null)?.value ?? 0);
+                const reference = (document.getElementById('po-ref') as HTMLInputElement | null)?.value.trim() ?? '';
+                if (!paidOn || !(amount > 0) || reference.length < 2) {
+                    Swal.showValidationMessage('Enter the date, the amount paid and the reference.');
+                    return false;
+                }
+                try {
+                    const res = await fetch(API_URL + 'api/bookings/mark-paid-out', putRequestOptions({ idProjectInvestors, paidOn, amount, reference }));
+                    const body = await res.json();
+                    if (!res.ok) {
+                        Swal.showValidationMessage(body.message || 'Could not mark it paid out.');
+                        return false;
+                    }
+                    return body;
+                } catch (err) {
+                    Swal.showValidationMessage((err as Error).message || 'Something went wrong!');
+                    return false;
+                }
+            },
+        }).then((result) => {
+            if (result.isConfirmed) {
+                Swal.fire({ icon: 'success', title: 'Paid out', text: 'The investment is now marked paid out.' });
+                setReload(true);
+            }
+        });
+    };
 
     const handleManualNotification = async (notificationType: string, idProjectInvestors: number) => {
         Swal.fire({
@@ -1215,6 +1298,9 @@ function Details() {
     // A booking awaiting payment has a deadline; one past it no longer holds its units.
     const awaitingPayment = open && (details.paymentConfirmationStatus === 'pending' || details.paymentConfirmationStatus === 'denied');
     const expired = details.state === 'expired';
+    // Money came in outside the app: attach the receipt and confirm in one step.
+    // Past its deadline the booking holds no units: move the deadline first.
+    const canRecord = awaitingPayment && !expired;
     const canUpload = open && details.paymentConfirmationStatus !== 'confirmed';
     const collects = details.paymentMethod === 'cheque' || details.paymentMethod === 'cash';
     const formCollects = formData.paymentMethod.value === 'cheque' || formData.paymentMethod.value === 'cash';
@@ -1281,7 +1367,7 @@ function Details() {
                         <Skeleton className="tw-mt-3 tw-h-5 tw-w-64" />
                     )}
                 </div>
-                {loaded && (canCancel || canReview || canUndoReinvest) && (
+                {loaded && (canCancel || canReview || canUndoReinvest || canRecord) && (
                     <div className="tw-flex tw-flex-wrap tw-items-center tw-gap-2">
                         {canCancel && (
                             <Button variant="danger-outline" onClick={handleCancel}>
@@ -1298,10 +1384,15 @@ function Details() {
                                 <Button onClick={handleDeny}>
                                     <XCircle className="tw-h-4 tw-w-4" aria-hidden /> Deny
                                 </Button>
-                                <Button variant="primary" onClick={() => setApproverModalShow(true)}>
+                                <Button variant="primary" onClick={() => { setRecordMode(false); setApproverModalShow(true); }}>
                                     <CheckCircle2 className="tw-h-4 tw-w-4" aria-hidden /> Confirm payment
                                 </Button>
                             </>
+                        )}
+                        {canRecord && (
+                            <Button variant="primary" onClick={() => { setRecordMode(true); setRecordFile(null); setApproverModalShow(true); }}>
+                                <Banknote className="tw-h-4 tw-w-4" aria-hidden /> Record payment
+                            </Button>
                         )}
                     </div>
                 )}
@@ -1564,14 +1655,16 @@ function Details() {
                                        or cancelled: the API does not check, and pressing it there
                                        would put a finished line back to "payout due" and overwrite
                                        its recorded profit. */
-                                    const canWithdraw =
-                                        open && details.paymentConfirmationStatus === 'confirmed' && line.investmentStatus !== 'ready_for_withdrawal' && !closed;
+                                    // Active lines only: the API now refuses anything else (problem P3).
+                                    const canWithdraw = open && details.paymentConfirmationStatus === 'confirmed' && line.investmentStatus === 'confirmed';
                                     /* Matured: marked ready (or the investor asked to withdraw), or
                                        still active past its maturity date. The API checks again. */
                                     const matured =
                                         ['ready_for_withdrawal', 'request_withdrawal'].includes(line.investmentStatus) ||
                                         (line.investmentStatus === 'confirmed' && Boolean(line.maturityDate) && daysFromToday(line.maturityDate) <= 0);
                                     const canReinvest = open && details.paymentConfirmationStatus === 'confirmed' && !closed && matured;
+                                    // Payout due or requested, and confirmed: the payout can be recorded.
+                                    const canPayOut = open && details.paymentConfirmationStatus === 'confirmed' && MATURED_OPEN.includes(line.investmentStatus as never);
                                     const request = line.ProjectSpecialBookingReq;
                                     return (
                                         <Card key={line.idProjectInvestors ?? index} className="tw-overflow-hidden">
@@ -1727,8 +1820,23 @@ function Details() {
                                                     </Button>
                                                 </div>
                                             )}
-                                            {(canWithdraw || canNotify) && (
+                                            {line.investmentStatus === 'withdrawn' && line.paidOutAt && (
+                                                <div className="tw-border-t tw-border-slate-100 tw-bg-slate-50/60 tw-px-5 tw-py-3 tw-text-sm tw-text-slate-700">
+                                                    <span className="tw-font-semibold">Paid out</span> {bdtExact(Number(line.paidOutAmount) || 0)} on {date(line.paidOutAt)}
+                                                    {line.paidOutReference ? <span className="tw-text-slate-500"> · ref {line.paidOutReference}</span> : null}
+                                                </div>
+                                            )}
+                                            {(canWithdraw || canNotify || canPayOut) && (
                                                 <div className="tw-flex tw-flex-wrap tw-items-center tw-gap-2 tw-border-t tw-border-slate-100 tw-bg-slate-50/60 tw-px-5 tw-py-3">
+                                                    {canPayOut && (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="primary"
+                                                            onClick={() => handleMarkPaidOut(line.idProjectInvestors, line.Project?.projectName ?? 'This investment', f.amount + (Number(line.actualProfitAmount) || 0))}
+                                                        >
+                                                            <Banknote className="tw-h-3.5 tw-w-3.5" aria-hidden /> Mark paid out
+                                                        </Button>
+                                                    )}
                                                     {canWithdraw && (
                                                         <Button size="sm" variant={canReinvest ? 'secondary' : 'primary'} onClick={() => handleInvestmentStatusChange(line.idProjectInvestors, 'ready_for_withdrawal')}>
                                                             <Wallet className="tw-h-3.5 tw-w-3.5" aria-hidden /> Mark ready for withdrawal
@@ -1794,10 +1902,18 @@ function Details() {
 
             <Modal show={approverModalShow} onHide={() => setApproverModalShow(false)} size='lg'>
                 <Modal.Header closeButton>
-                    <Modal.Title>Confirm payment · #{reference}</Modal.Title>
+                    <Modal.Title>{recordMode ? 'Record payment' : 'Confirm payment'} · #{reference}</Modal.Title>
                 </Modal.Header>
                 <Modal.Body>
                     <form onSubmit={handleSubmit} className="ui tw-space-y-4">
+                        {recordMode && (
+                            <Field label={<>Receipt (JPEG, PNG or PDF)<Required /></>} hint="Attached to the booking and confirmed in one step. The investor gets the usual confirmation.">
+                                <FileInput
+                                    accept="image/jpeg,image/png,application/pdf"
+                                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setRecordFile(e.target.files?.[0] || null)}
+                                />
+                            </Field>
+                        )}
                         {/* Shown, never enforced: confirming still works. An
                             approved NID is no longer required to book, so this is
                             the one moment the admin is told before money is
@@ -1914,7 +2030,7 @@ function Details() {
                         <div className="tw-flex tw-justify-end tw-gap-2 tw-border-t tw-border-slate-100 tw-pt-4">
                             <Button onClick={() => setApproverModalShow(false)}>Cancel</Button>
                             <Button variant="primary" type="submit">
-                                <Check className="tw-h-4 tw-w-4" aria-hidden /> Confirm payment
+                                <Check className="tw-h-4 tw-w-4" aria-hidden /> {recordMode ? 'Record payment and confirm' : 'Confirm payment'}
                             </Button>
                         </div>
                     </form>

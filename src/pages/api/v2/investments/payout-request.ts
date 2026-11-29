@@ -3,7 +3,7 @@ import Joi from 'joi';
 import sequelize from '@/config/db';
 import { ProjectInvestor, ProjectInvestmentBooking, ProjectInvestorStatus, UserBank, Bank } from '@/models/__associations';
 import { withCors, requireUser, type AuthContext } from '@/utils/auth';
-import ProjectInvestorStatusEntry from '@/utils/ProjectInvestorStatusEntry';
+import { TransitionError, transitionLine } from '@/utils/lifecycle';
 
 /**
  * POST /api/v2/investments/payout-request
@@ -106,13 +106,16 @@ async function handler(req: NextApiRequest, res: NextApiResponse, auth: AuthCont
 
     const transaction = await sequelize.transaction();
     try {
-        line.investmentStatus = lineStatus;
-        await line.save({ transaction });
-        const entry = await ProjectInvestorStatusEntry(historyStatus, idProjectInvestors, auth.idUsers, remark, transaction);
+        // Locked and checked (utils/lifecycle.ts): an admin may have paid it
+        // out or reinvested it since the line was read above.
+        await transitionLine(idProjectInvestors, lineStatus, auth.idUsers, transaction, { historyStatus, remarks: remark });
         await transaction.commit();
-        return res.status(200).json({ success: true, message: 'Request received', data: { choice, at: (entry as any)?.createdAt ?? new Date() } });
+        return res.status(200).json({ success: true, message: 'Request received', data: { choice, at: new Date() } });
     } catch (err) {
-        await transaction.rollback();
+        await transaction.rollback().catch(() => undefined);
+        if (err instanceof TransitionError) {
+            return res.status(409).json({ success: false, message: 'This investment has just been settled by DigiGram, so it no longer takes a request.' });
+        }
         return res.status(400).json({ success: false, message: (err as Error).message });
     }
 }

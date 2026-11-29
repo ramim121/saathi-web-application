@@ -3,7 +3,7 @@ import sequelize from '@/config/db';
 import { DB_NAME, SYSTEM_USER_ID } from '@/config/constants';
 import { ProjectInvestmentBooking, ProjectInvestor, User } from '@/models/__associations';
 import BookingStatusEntry from '@/utils/BookingStatusEntry';
-import ProjectInvestorStatusEntry from '@/utils/ProjectInvestorStatusEntry';
+import { transitionLine } from '@/utils/lifecycle';
 import { undoReinvestment } from '@/utils/reinvestmentServer';
 import { generateNotification } from '@/notifications';
 import { PAYMENT_WINDOW_DAYS } from '@/utils/bookingHolds';
@@ -196,9 +196,7 @@ export async function runBookingHolds(opts: { now: Date; dryRun: boolean; actorI
                 transaction,
             });
             for (const line of lines) {
-                line.investmentStatus = 'cancelled';
-                await line.save({ transaction });
-                await ProjectInvestorStatusEntry('cancelled', line.idProjectInvestors as number, actorId, `Booking expired: no proof of payment by ${dueDay}`, transaction);
+                await transitionLine(line.idProjectInvestors as number, 'cancelled', actorId, transaction, { remarks: `Booking expired: no proof of payment by ${dueDay}` });
                 units += num(line.unitPurchased);
             }
             await BookingStatusEntry('expired', booking.idProjectInvestmentBookings, actorId, `No proof of payment by ${dueDay}. Units released.`, transaction);

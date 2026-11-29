@@ -4,6 +4,7 @@ import sequelize from '@/config/db';
 import { withCors, requireUser, canAccess, type AuthContext } from '@/utils/auth';
 import { publicPartnerAttributes } from '@/utils/publicFields';
 import { holdFields, partnerUnitsSql } from '@/utils/bookingHolds';
+import { maturityDate as computeMaturity } from '@/utils/lifecycleShared';
 
 const BOOKING_PARTNER = '`ProjectInvestors->ProjectPartnerInvestors->ProjectPartner`.id_project_partners';
 // WHERE ppi.id_project_partners = ProjectPartner.id_project_partners
@@ -194,20 +195,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse, auth: AuthCont
                             const investmentDate = resultMain.paymentDate ? new Date(resultMain.paymentDate) : new Date(projectInvestor.investmentDate);
                             const duration = projectInvestor.Project.duration || 0;
                             const tenure = projectInvestor.Project.tenure || 'months';
-                            let projectStartDate = null;
-                            let projectEndDate = null;
-                            const endDate = new Date(investmentDate);
-                            if (endDate) {
-                                if (tenure === 'months') {
-                                    endDate.setMonth(endDate.getMonth() + duration); // Add months to investmentDate
-                                    projectStartDate = investmentDate.toISOString().split('T')[0]; // Format as 'YYYY-MM-DD'
-                                    projectEndDate = endDate.toISOString().split('T')[0]; // Format as 'YYYY-MM-DD'
-                                } else if (tenure === 'years') {
-                                    endDate.setFullYear(endDate.getFullYear() + duration); // Add years to investmentDate
-                                    projectStartDate = investmentDate.toISOString().split('T')[0]; // Format as 'YYYY-MM-DD'
-                                    projectEndDate = endDate.toISOString().split('T')[0]; // Format as 'YYYY-MM-DD'
-                                }
-                            }
+                            // One maturity rule everywhere (utils/lifecycleShared.ts).
+                            const projectStartDate = !Number.isNaN(investmentDate.getTime()) ? investmentDate.toISOString().split('T')[0] : null;
+                            const projectEndDate = projectStartDate ? computeMaturity(projectStartDate, duration, tenure) : null;
                             projectInvestorMain.projectStartDate = projectStartDate;
                             projectInvestorMain.maturityDate = projectEndDate;
                             return projectInvestorMain;

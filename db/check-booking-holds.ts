@@ -26,6 +26,7 @@ import {
     timeLeft,
 } from '../src/utils/bookingHoldsShared';
 import { fitAllocation, unitsLeft, type PartnerLoad } from '../src/utils/partnerCapacityShared';
+import { EVER_FUNDED, canMoveLine, maturityDate } from '../src/utils/lifecycleShared';
 
 let passed = 0;
 function check(name: string, fn: () => void) {
@@ -194,6 +195,42 @@ check('capacity 0 means no limit', () => {
 check('units left counts holds', () => {
     assert.equal(unitsLeft({ capacity: 10, confirmed: 4, pending: 3 }), 3);
     assert.equal(unitsLeft({ capacity: 0, confirmed: 4, pending: 3 }), null);
+});
+
+console.log('Line lifecycle (phase 2)');
+
+check('paid out only from payout due or requested', () => {
+    assert.equal(canMoveLine('ready_for_withdrawal', 'withdrawn'), true);
+    assert.equal(canMoveLine('request_withdrawal', 'withdrawn'), true);
+    assert.equal(canMoveLine('confirmed', 'withdrawn'), false);
+    assert.equal(canMoveLine('booked', 'withdrawn'), false);
+});
+check('a booked line cannot jump to payout due', () => assert.equal(canMoveLine('booked', 'ready_for_withdrawal'), false));
+check('nothing leaves paid out or cancelled', () => {
+    assert.equal(canMoveLine('withdrawn', 'ready_for_withdrawal'), false);
+    assert.equal(canMoveLine('cancelled', 'confirmed'), false);
+});
+check('undoing a reinvestment returns the line to payout due', () => {
+    assert.equal(canMoveLine('reinvested_full', 'ready_for_withdrawal'), true);
+    assert.equal(canMoveLine('reinvested_capital', 'ready_for_withdrawal'), true);
+});
+check('unknown status is never accepted', () => assert.equal(canMoveLine('whatever', 'confirmed'), false));
+check('groups: ever funded covers every money-in status, not booked or cancelled', () => {
+    assert.deepEqual([...EVER_FUNDED].sort(), ['confirmed', 'ready_for_withdrawal', 'reinvested_capital', 'reinvested_full', 'reinvested_profit', 'request_withdrawal', 'withdrawn']);
+});
+
+console.log('Maturity (one rule, clamped like MySQL DATE_ADD)');
+
+check('plain months', () => assert.equal(maturityDate('2026-05-10', 6, 'months'), '2026-11-10'));
+check('years', () => assert.equal(maturityDate('2026-05-10', 1, 'years'), '2027-05-10'));
+check('month end clamps', () => assert.equal(maturityDate('2026-01-31', 1, 'months'), '2026-02-28'));
+check('leap year', () => assert.equal(maturityDate('2028-01-31', 1, 'months'), '2028-02-29'));
+check('29 Feb plus a year', () => assert.equal(maturityDate('2028-02-29', 1, 'years'), '2029-02-28'));
+check('crosses the year', () => assert.equal(maturityDate('2026-11-30', 3, 'months'), '2027-02-28'));
+check('datetime input uses its UTC date', () => assert.equal(maturityDate('2026-05-10T18:30:00.000Z', 4, 'months'), '2026-09-10'));
+check('no start or no term: null', () => {
+    assert.equal(maturityDate(null, 4, 'months'), null);
+    assert.equal(maturityDate('2026-05-10', 0, 'months'), null);
 });
 
 console.log(`\n${passed} checks passed.`);
