@@ -10,6 +10,8 @@ import { addTerm, planReinvestment, REINVEST_MODES, type ReinvestMode } from '@/
 import { balanceOf, loadReinvestSource, nextBookingRef } from '@/utils/reinvestmentServer';
 import { planReinvestAllocation } from '@/utils/reinvestAllocation';
 import { lockProjects } from '@/utils/partnerCapacity';
+import { newBookingDueDate } from '@/utils/bookingHolds';
+import { formatDue } from '@/utils/bookingHoldsShared';
 
 /**
  * POST: reinvest a matured investment line into a new booking on the
@@ -69,6 +71,10 @@ async function handler(req: NextApiRequest, res: NextApiResponse, auth: AuthCont
     const transaction = await sequelize.transaction();
     let outcome: any = null;
     try {
+        // The target project's lock first, before any plain read: a snapshot
+        // fixed earlier would miss units another booking committed while we
+        // waited for the lock (see confirm.ts).
+        await lockProjects([input.idProjects], transaction);
         // Lock the matured line: two admins must not reinvest it twice.
         await ProjectInvestor.findByPk(input.idProjectInvestors, { transaction, lock: transaction.LOCK.UPDATE });
         const source = await loadReinvestSource(input.idProjectInvestors, transaction);
@@ -85,7 +91,6 @@ async function handler(req: NextApiRequest, res: NextApiResponse, auth: AuthCont
             mode: input.mode, capital: source.capital, profit: input.profitAmount, balance, useBalance: input.useBalance, unitValue, units: input.units,
         });
         if (plan.problem) throw Object.assign(new Error(plan.problem), { status: 400 });
-        await lockProjects([input.idProjects], transaction);
         // Round robin across the partners, with any capacity raises saved here.
         const allocation = await planReinvestAllocation(
             { idProjects: input.idProjects, units: input.units, idUsers, leavingLine: input.idProjectInvestors, raises: input.raises, newPartners: input.newPartners },
@@ -115,6 +120,10 @@ async function handler(req: NextApiRequest, res: NextApiResponse, auth: AuthCont
             idUsers,
             bookingId: ref,
             paymentConfirmationStatus: topUpDue ? 'pending' : 'confirmed',
+            // A top-up has the same payment window as any booking. If it is not
+            // paid in time, the expiry job cancels it and undoReinvestment
+            // gives the money back to the matured investment.
+            paymentDueAt: topUpDue ? newBookingDueDate() : null,
             paymentAmount: plan.investment,
             paymentDate: startDate,
             cancelled: 'no',
@@ -168,6 +177,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse, auth: AuthCont
         outcome = {
             newBookingId: idBooking,
             newBookingRef: ref,
+            paymentDueAt: (booking as any).paymentDueAt ? new Date((booking as any).paymentDueAt).toISOString() : null,
             topUp: plan.topUp,
             investment: plan.investment,
             reinvested: plan.reinvested,
@@ -201,6 +211,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse, auth: AuthCont
                         // Formatted copies for the SMS/push text, numbers for the email.
                         investment: fmt(outcome.investment), topUp: fmt(outcome.topUp), reinvested: fmt(outcome.reinvested),
                         investmentAmount: outcome.investment, topUpAmount: outcome.topUp, reinvestedAmount: outcome.reinvested,
+                        paymentDueAt: outcome.paymentDueAt, dueText: outcome.paymentDueAt ? formatDue(outcome.paymentDueAt) : undefined,
                     }, investor);
                 } else {
                     const note = outcome.payout > 0 && !outcome.payoutDoneNow
