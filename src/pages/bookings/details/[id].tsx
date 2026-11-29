@@ -11,10 +11,12 @@ import { API_URL } from '@/config/public';
 import { getCookie } from '@/utils/GetCookie';
 import { isProofSubmitted } from '@/utils/bookingStatus';
 import { DHAKA_OFFSET_MS, formatDue, timeLeft } from '@/utils/bookingHoldsShared';
+import { CLOSED, MATURED_OPEN } from '@/utils/lifecycleShared';
 import {
     ArrowLeft,
     ArrowUpRight,
     Ban,
+    Banknote,
     BellRing,
     CalendarClock,
     Check,
@@ -102,6 +104,10 @@ interface InvestmentLine {
     maturityDate: string;
     actualProfitPercentage: number;
     actualProfitAmount: number;
+    /** Set by "Mark paid out" (migration 018). */
+    paidOutAt?: string | null;
+    paidOutAmount?: number | string | null;
+    paidOutReference?: string | null;
     ProjectPartnerInvestors: {
         ProjectPartner: {
             User: {
@@ -181,7 +187,7 @@ function lineFigures(line: InvestmentLine) {
 }
 
 /** A line that has finished one way or another: no more notices or payouts. */
-const CLOSED_LINE = ['cancelled', 'withdrawn', 'reinvested_full', 'reinvested_capital', 'reinvested_profit'];
+const CLOSED_LINE: string[] = CLOSED;
 
 const METHOD_LABEL: Record<string, string> = { cheque: 'Cheque', beftn: 'BEFTN', rtgs: 'RTGS', npsb: 'NPSB', cash: 'Cash' };
 
@@ -842,6 +848,52 @@ function Details() {
         });
     };
 
+
+    /** A matured line was paid out: date, amount and bank reference (api/bookings/mark-paid-out). */
+    const handleMarkPaidOut = (idProjectInvestors: number, projectName: string, suggested: number) => {
+        const todayDhaka = new Date(Date.now() + DHAKA_OFFSET_MS).toISOString().slice(0, 10);
+        Swal.fire({
+            title: 'Mark paid out',
+            html:
+                `<p style="font-size:14px;margin:0 0 8px">${projectName.replace(/[<>&]/g, '')}: record the payout sent to the investor. The investment then shows as Paid out.</p>` +
+                `<label style="display:block;text-align:left;font-size:13px;margin:8px 0 2px">Paid on</label>` +
+                `<input id="po-date" type="date" class="swal2-input" style="margin:0;width:100%" max="${todayDhaka}" value="${todayDhaka}">` +
+                `<label style="display:block;text-align:left;font-size:13px;margin:8px 0 2px">Amount paid (BDT)</label>` +
+                `<input id="po-amount" type="number" step="0.01" min="0" class="swal2-input" style="margin:0;width:100%" value="${suggested ? Math.round(suggested * 100) / 100 : ''}">` +
+                `<label style="display:block;text-align:left;font-size:13px;margin:8px 0 2px">Bank / transaction reference</label>` +
+                `<input id="po-ref" class="swal2-input" style="margin:0;width:100%" maxlength="100" placeholder="e.g. BEFTN 0012345">`,
+            showCancelButton: true,
+            confirmButtonText: 'Mark paid out',
+            showLoaderOnConfirm: true,
+            allowOutsideClick: false,
+            preConfirm: async () => {
+                const paidOn = (document.getElementById('po-date') as HTMLInputElement | null)?.value ?? '';
+                const amount = Number((document.getElementById('po-amount') as HTMLInputElement | null)?.value ?? 0);
+                const reference = (document.getElementById('po-ref') as HTMLInputElement | null)?.value.trim() ?? '';
+                if (!paidOn || !(amount > 0) || reference.length < 2) {
+                    Swal.showValidationMessage('Enter the date, the amount paid and the reference.');
+                    return false;
+                }
+                try {
+                    const res = await fetch(API_URL + 'api/bookings/mark-paid-out', putRequestOptions({ idProjectInvestors, paidOn, amount, reference }));
+                    const body = await res.json();
+                    if (!res.ok) {
+                        Swal.showValidationMessage(body.message || 'Could not mark it paid out.');
+                        return false;
+                    }
+                    return body;
+                } catch (err) {
+                    Swal.showValidationMessage((err as Error).message || 'Something went wrong!');
+                    return false;
+                }
+            },
+        }).then((result) => {
+            if (result.isConfirmed) {
+                Swal.fire({ icon: 'success', title: 'Paid out', text: 'The investment is now marked paid out.' });
+                setReload(true);
+            }
+        });
+    };
 
     const handleManualNotification = async (notificationType: string, idProjectInvestors: number) => {
         Swal.fire({
@@ -1564,14 +1616,16 @@ function Details() {
                                        or cancelled: the API does not check, and pressing it there
                                        would put a finished line back to "payout due" and overwrite
                                        its recorded profit. */
-                                    const canWithdraw =
-                                        open && details.paymentConfirmationStatus === 'confirmed' && line.investmentStatus !== 'ready_for_withdrawal' && !closed;
+                                    // Active lines only: the API now refuses anything else (problem P3).
+                                    const canWithdraw = open && details.paymentConfirmationStatus === 'confirmed' && line.investmentStatus === 'confirmed';
                                     /* Matured: marked ready (or the investor asked to withdraw), or
                                        still active past its maturity date. The API checks again. */
                                     const matured =
                                         ['ready_for_withdrawal', 'request_withdrawal'].includes(line.investmentStatus) ||
                                         (line.investmentStatus === 'confirmed' && Boolean(line.maturityDate) && daysFromToday(line.maturityDate) <= 0);
                                     const canReinvest = open && details.paymentConfirmationStatus === 'confirmed' && !closed && matured;
+                                    // Payout due or requested, and confirmed: the payout can be recorded.
+                                    const canPayOut = open && details.paymentConfirmationStatus === 'confirmed' && MATURED_OPEN.includes(line.investmentStatus as never);
                                     const request = line.ProjectSpecialBookingReq;
                                     return (
                                         <Card key={line.idProjectInvestors ?? index} className="tw-overflow-hidden">
@@ -1727,8 +1781,23 @@ function Details() {
                                                     </Button>
                                                 </div>
                                             )}
-                                            {(canWithdraw || canNotify) && (
+                                            {line.investmentStatus === 'withdrawn' && line.paidOutAt && (
+                                                <div className="tw-border-t tw-border-slate-100 tw-bg-slate-50/60 tw-px-5 tw-py-3 tw-text-sm tw-text-slate-700">
+                                                    <span className="tw-font-semibold">Paid out</span> {bdtExact(Number(line.paidOutAmount) || 0)} on {date(line.paidOutAt)}
+                                                    {line.paidOutReference ? <span className="tw-text-slate-500"> · ref {line.paidOutReference}</span> : null}
+                                                </div>
+                                            )}
+                                            {(canWithdraw || canNotify || canPayOut) && (
                                                 <div className="tw-flex tw-flex-wrap tw-items-center tw-gap-2 tw-border-t tw-border-slate-100 tw-bg-slate-50/60 tw-px-5 tw-py-3">
+                                                    {canPayOut && (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="primary"
+                                                            onClick={() => handleMarkPaidOut(line.idProjectInvestors, line.Project?.projectName ?? 'This investment', f.amount + (Number(line.actualProfitAmount) || 0))}
+                                                        >
+                                                            <Banknote className="tw-h-3.5 tw-w-3.5" aria-hidden /> Mark paid out
+                                                        </Button>
+                                                    )}
                                                     {canWithdraw && (
                                                         <Button size="sm" variant={canReinvest ? 'secondary' : 'primary'} onClick={() => handleInvestmentStatusChange(line.idProjectInvestors, 'ready_for_withdrawal')}>
                                                             <Wallet className="tw-h-3.5 tw-w-3.5" aria-hidden /> Mark ready for withdrawal

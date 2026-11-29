@@ -47,6 +47,19 @@ const ProjectInvestor = sequelize.define<ProjectInvestorModel>('ProjectInvestor'
     actualProfitAmount: {
         type: DataTypes.FLOAT,
         allowNull: true,
+    },
+    // Migration 018: set by "Mark paid out" (status `withdrawn`).
+    paidOutAt: {
+        type: DataTypes.DATEONLY,
+        allowNull: true,
+    },
+    paidOutAmount: {
+        type: DataTypes.DECIMAL(12, 2),
+        allowNull: true,
+    },
+    paidOutReference: {
+        type: DataTypes.STRING(100),
+        allowNull: true,
     }
 }, {
     tableName: 'project_investors',
