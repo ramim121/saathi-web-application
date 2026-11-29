@@ -11,7 +11,7 @@ import {
 import { addTerm } from '@/utils/reinvestment';
 import { projectUnitsSql, usesCapacity } from '@/utils/bookingHolds';
 import { unitsUsed } from '@/utils/partnerCapacity';
-import ProjectInvestorStatusEntry from '@/utils/ProjectInvestorStatusEntry';
+import { transitionLine } from '@/utils/lifecycle';
 
 /**
  * Server side of reinvesting a matured investment (the arithmetic is in
@@ -202,9 +202,7 @@ export async function undoReinvestment(
     const ref = booking.bookingId || String(booking.idProjectInvestmentBookings);
     const source = await ProjectInvestor.findByPk(booking.idSourceProjectInvestors, { transaction, lock: transaction.LOCK.UPDATE });
     if (source && REINVESTED_STATUSES.includes(String(source.investmentStatus))) {
-        source.investmentStatus = 'ready_for_withdrawal' as any;
-        await source.save({ transaction });
-        await ProjectInvestorStatusEntry('ready_for_withdrawal', source.idProjectInvestors as number, actorId, `Reinvestment booking #${ref} cancelled: matured again`, transaction);
+        await transitionLine(source.idProjectInvestors as number, 'ready_for_withdrawal', actorId, transaction, { remarks: `Reinvestment booking #${ref} cancelled: matured again` });
     }
     const entries = await InvestorBalanceEntry.findAll({
         where: {
