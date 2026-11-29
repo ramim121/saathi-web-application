@@ -1,5 +1,6 @@
 import { QueryTypes } from 'sequelize';
 import sequelize from '@/config/db';
+import { ACTIVE, CANCELLED, MATURED_OPEN, PAID_OUT, ROLLED_OVER, type LineStatus } from '@/utils/lifecycleShared';
 
 /**
  * Data behind the investor report (/reports/investors).
@@ -226,21 +227,15 @@ function displayName(u: Pick<RawUser, 'id' | 'name' | 'phone'>): string {
 }
 
 function stateOf(l: RawLine): LineState {
-    if (l.cancelled === 'yes' || l.status === 'cancelled' || l.paymentStatus === 'denied') return 'cancelled';
-    switch (l.status) {
-        case 'confirmed':
-            return 'active';
-        case 'request_withdrawal':
-        case 'ready_for_withdrawal':
-            return 'matured';
-        case 'withdrawn':
-            return 'paid_out';
-        case 'reinvested_capital':
-        case 'reinvested_full':
-            return 'reinvested';
-        default:
-            return 'pending';
-    }
+    // A booking whose receipt was rejected is still awaiting payment, with its
+    // units held: it used to be counted as cancelled here (problem P9).
+    if (l.cancelled === 'yes' || CANCELLED.includes(l.status as LineStatus)) return 'cancelled';
+    if (ACTIVE.includes(l.status as LineStatus)) return 'active';
+    if (MATURED_OPEN.includes(l.status as LineStatus)) return 'matured';
+    if (PAID_OUT.includes(l.status as LineStatus)) return 'paid_out';
+    // reinvested_profit included: it read as "pending" before.
+    if (ROLLED_OVER.includes(l.status as LineStatus)) return 'reinvested';
+    return 'pending';
 }
 
 /** `YYYY-MM-DD` plus a term, in UTC — the same arithmetic the bookings API uses. */

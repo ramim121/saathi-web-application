@@ -6,6 +6,17 @@ import { isOpenProject, needsAttention, type ProjectCapacity } from '@/utils/par
 import type { PayableWindowSummary } from '@/utils/payablesShared';
 import { dueSql, receiptSinceSql } from '@/utils/bookingHolds';
 import { REVIEW_FLAG_HOURS } from '@/utils/bookingHoldsShared';
+import { EVER_FUNDED, sqlList } from '@/utils/lifecycleShared';
+
+/**
+ * Lines that ever brought money in: active, payout due, payout requested, paid
+ * out, rolled over (utils/lifecycleShared.ts). The raised-money figures used
+ * `IN ('confirmed', 'withdrawn', 'reinvested_capital')`, so an investment
+ * dropped out of "Fresh capital injected" and the breakdowns the moment it
+ * became payout due or was rolled over in full, and the figures shrank as
+ * investments matured (problem P9).
+ */
+const FUNDED = sqlList(EVER_FUNDED);
 
 /**
  * The numbers behind the management dashboard.
@@ -18,11 +29,11 @@ import { REVIEW_FLAG_HOURS } from '@/utils/bookingHoldsShared';
  * app and the website use (BR-06). Reading a column that is usually NULL is how
  * the investor's own booking list came to show BDT 0 for months.
  *
- * WHAT COUNTS AS WHAT
- *   confirmed          money that is in and working
+ * WHAT COUNTS AS WHAT (groups in utils/lifecycleShared.ts)
+ *   confirmed          money that is in and working ("Total active investment")
+ *   ever funded        confirmed, payout due/requested, paid out, rolled over:
+ *                      every raised-money figure ("Fresh capital", breakdowns)
  *   booked             reserved, payment not yet verified
- *   withdrawn          paid back out
- *   reinvested_capital rolled into a new position rather than paid out
  *   cancelled          excluded from every total
  *
  * Each query is written out rather than composed, because a dashboard that
@@ -128,7 +139,7 @@ export async function loadDashboard(): Promise<Dashboard> {
           JOIN projects p ON p.id_projects = pi.id_projects
           LEFT JOIN project_investment_bookings b
                  ON b.id_project_investment_bookings = pi.id_project_investment_bookings
-         WHERE pi.investment_status IN ('confirmed', 'withdrawn', 'reinvested_capital')`, { amt: '0', rolled: '0' });
+         WHERE pi.investment_status IN (${FUNDED})`, { amt: '0', rolled: '0' });
 
     // From the forecast, so this card and the page it opens cannot disagree.
     const payablesReport = await loadPayables();
@@ -237,7 +248,7 @@ export async function loadDashboard(): Promise<Dashboard> {
                COALESCE(SUM(pi.unit_purchased * p.unit_investment_value), 0) totalRaised
           FROM projects p
           JOIN project_investors pi ON pi.id_projects = p.id_projects
-         WHERE pi.investment_status IN ('confirmed', 'withdrawn', 'reinvested_capital')
+         WHERE pi.investment_status IN (${FUNDED})
          GROUP BY p.id_projects, p.project_name, p.investment_type
          ORDER BY totalRaised DESC`)).map((r) => ({
         idProjects: r.idProjects,
@@ -256,7 +267,7 @@ export async function loadDashboard(): Promise<Dashboard> {
           JOIN projects p ON p.id_projects = pi.id_projects
           LEFT JOIN project_investment_bookings b
                  ON b.id_project_investment_bookings = pi.id_project_investment_bookings
-         WHERE pi.investment_status IN ('confirmed', 'withdrawn', 'reinvested_capital')
+         WHERE pi.investment_status IN (${FUNDED})
            AND COALESCE(b.payment_date, pi.investment_date, pi.created_at)
                >= DATE_SUB(CURDATE(), INTERVAL 6 MONTH)
          GROUP BY month
@@ -272,7 +283,7 @@ export async function loadDashboard(): Promise<Dashboard> {
                COALESCE(SUM(pi.unit_purchased * p.unit_investment_value), 0) totalRaised
           FROM project_investors pi
           JOIN projects p ON p.id_projects = pi.id_projects
-         WHERE pi.investment_status IN ('confirmed', 'withdrawn', 'reinvested_capital')
+         WHERE pi.investment_status IN (${FUNDED})
          GROUP BY investmentType
          ORDER BY totalRaised DESC`)).map((r) => ({
         investmentType: r.investmentType,
@@ -289,7 +300,7 @@ export async function loadDashboard(): Promise<Dashboard> {
           JOIN projects p ON p.id_projects = pp.id_projects
           JOIN project_investors pi ON pi.id_project_investors = ppi.id_project_investors
           LEFT JOIN users u ON u.id_users = pp.id_users
-         WHERE pi.investment_status IN ('confirmed', 'withdrawn', 'reinvested_capital')
+         WHERE pi.investment_status IN (${FUNDED})
          -- By person, not by project assignment. Grouping on
          -- id_project_partners listed anyone working across two projects twice.
          GROUP BY COALESCE(pp.id_users, pp.id_project_partners), u.full_name
