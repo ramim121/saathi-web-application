@@ -358,6 +358,9 @@ function Details() {
     const [loadFailed, setLoadFailed] = useState<boolean>(false);
     const [tab, setTab] = useState<'overview' | 'activity'>('overview');
     const [approverModalShow, setApproverModalShow] = useState<boolean>(false);
+    /** The Confirm payment form in "Record payment" mode: receipt + confirmation in one step. */
+    const [recordMode, setRecordMode] = useState<boolean>(false);
+    const [recordFile, setRecordFile] = useState<File | null>(null);
     const [liveUpdateModalShow, setLiveUpdateModalShow] = useState<boolean>(false);
     const [liveUpdateListModalShow, setLiveUpdateListModalShow] = useState<boolean>(false);
     const [liveUpdateListLoading, setLiveUpdateListLoading] = useState<boolean>(false);
@@ -699,7 +702,34 @@ function Details() {
             preConfirm: async () => {
                 try {
                     formData.bookingId = details.bookingId;
-                    let res = await fetch(API_URL + 'api/bookings/confirm', putRequestOptions(formData));
+                    // Record payment: the receipt and the confirmation in one request
+                    // (api/bookings/record-payment); otherwise confirm the receipt under review.
+                    const send = async (rebalance: boolean) => {
+                        if (!recordMode) {
+                            return fetch(API_URL + 'api/bookings/confirm', putRequestOptions(rebalance ? { ...formData, rebalance: true } : formData));
+                        }
+                        const fd = new FormData();
+                        const f = formData as any;
+                        fd.append('bookingId', String(details.bookingId));
+                        fd.append('paymentMethod', String(f.paymentMethod?.value ?? ''));
+                        fd.append('paymentDate', String(f.paymentDate ?? ''));
+                        fd.append('paymentAmount', String(f.paymentAmount ?? ''));
+                        fd.append('transactionId', String(f.transactionId ?? ''));
+                        if (f.collectionDate) fd.append('collectionDate', String(f.collectionDate));
+                        if (f.collectionLocation) fd.append('collectionLocation', String(f.collectionLocation));
+                        if (rebalance) fd.append('rebalance', 'true');
+                        if (recordFile) fd.append('proofOfPayment', recordFile);
+                        return fetch(API_URL + 'api/bookings/record-payment', {
+                            method: 'POST',
+                            headers: { Authorization: 'Bearer ' + getCookie('saathi-token') },
+                            body: fd,
+                        });
+                    };
+                    if (recordMode && !recordFile) {
+                        Swal.fire({ icon: 'error', title: 'Attach the receipt', text: 'Record payment needs the receipt file (JPEG, PNG or PDF).' });
+                        return;
+                    }
+                    let res = await send(false);
                     let body = await res.json();
 
                     // A partner filled up after this booking was made: offer to
@@ -717,7 +747,7 @@ function Details() {
                             cancelButtonText: 'Go back',
                         });
                         if (!answer.isConfirmed) return;
-                        res = await fetch(API_URL + 'api/bookings/confirm', putRequestOptions({ ...formData, rebalance: true }));
+                        res = await send(true);
                         body = await res.json();
                     }
 
@@ -725,10 +755,11 @@ function Details() {
                         Swal.fire({
                             icon: 'success',
                             title: 'Success',
-                            text: body.moves?.length ? 'Booking confirmed, and the units moved to partners with room.' : 'Booking confirmed successfully!',
+                            text: body.moves?.length ? 'Booking confirmed, and the units moved to partners with room.' : recordMode ? 'Payment recorded and booking confirmed.' : 'Booking confirmed successfully!',
                         });
                         setReload(true);
                         setApproverModalShow(false);
+                        setRecordFile(null);
                     } else {
                         Swal.fire({
                             icon: 'error',
@@ -1267,6 +1298,9 @@ function Details() {
     // A booking awaiting payment has a deadline; one past it no longer holds its units.
     const awaitingPayment = open && (details.paymentConfirmationStatus === 'pending' || details.paymentConfirmationStatus === 'denied');
     const expired = details.state === 'expired';
+    // Money came in outside the app: attach the receipt and confirm in one step.
+    // Past its deadline the booking holds no units: move the deadline first.
+    const canRecord = awaitingPayment && !expired;
     const canUpload = open && details.paymentConfirmationStatus !== 'confirmed';
     const collects = details.paymentMethod === 'cheque' || details.paymentMethod === 'cash';
     const formCollects = formData.paymentMethod.value === 'cheque' || formData.paymentMethod.value === 'cash';
@@ -1333,7 +1367,7 @@ function Details() {
                         <Skeleton className="tw-mt-3 tw-h-5 tw-w-64" />
                     )}
                 </div>
-                {loaded && (canCancel || canReview || canUndoReinvest) && (
+                {loaded && (canCancel || canReview || canUndoReinvest || canRecord) && (
                     <div className="tw-flex tw-flex-wrap tw-items-center tw-gap-2">
                         {canCancel && (
                             <Button variant="danger-outline" onClick={handleCancel}>
@@ -1350,10 +1384,15 @@ function Details() {
                                 <Button onClick={handleDeny}>
                                     <XCircle className="tw-h-4 tw-w-4" aria-hidden /> Deny
                                 </Button>
-                                <Button variant="primary" onClick={() => setApproverModalShow(true)}>
+                                <Button variant="primary" onClick={() => { setRecordMode(false); setApproverModalShow(true); }}>
                                     <CheckCircle2 className="tw-h-4 tw-w-4" aria-hidden /> Confirm payment
                                 </Button>
                             </>
+                        )}
+                        {canRecord && (
+                            <Button variant="primary" onClick={() => { setRecordMode(true); setRecordFile(null); setApproverModalShow(true); }}>
+                                <Banknote className="tw-h-4 tw-w-4" aria-hidden /> Record payment
+                            </Button>
                         )}
                     </div>
                 )}
@@ -1863,10 +1902,18 @@ function Details() {
 
             <Modal show={approverModalShow} onHide={() => setApproverModalShow(false)} size='lg'>
                 <Modal.Header closeButton>
-                    <Modal.Title>Confirm payment · #{reference}</Modal.Title>
+                    <Modal.Title>{recordMode ? 'Record payment' : 'Confirm payment'} · #{reference}</Modal.Title>
                 </Modal.Header>
                 <Modal.Body>
                     <form onSubmit={handleSubmit} className="ui tw-space-y-4">
+                        {recordMode && (
+                            <Field label={<>Receipt (JPEG, PNG or PDF)<Required /></>} hint="Attached to the booking and confirmed in one step. The investor gets the usual confirmation.">
+                                <FileInput
+                                    accept="image/jpeg,image/png,application/pdf"
+                                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setRecordFile(e.target.files?.[0] || null)}
+                                />
+                            </Field>
+                        )}
                         {/* Shown, never enforced: confirming still works. An
                             approved NID is no longer required to book, so this is
                             the one moment the admin is told before money is
@@ -1983,7 +2030,7 @@ function Details() {
                         <div className="tw-flex tw-justify-end tw-gap-2 tw-border-t tw-border-slate-100 tw-pt-4">
                             <Button onClick={() => setApproverModalShow(false)}>Cancel</Button>
                             <Button variant="primary" type="submit">
-                                <Check className="tw-h-4 tw-w-4" aria-hidden /> Confirm payment
+                                <Check className="tw-h-4 tw-w-4" aria-hidden /> {recordMode ? 'Record payment and confirm' : 'Confirm payment'}
                             </Button>
                         </div>
                     </form>
