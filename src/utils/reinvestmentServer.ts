@@ -181,11 +181,7 @@ export async function capacityProblem(
     return null;
 }
 
-/** Next 6-digit booking reference, as manual_booking.ts and reinvest.ts make them. */
-export async function nextBookingRef(transaction?: Transaction): Promise<string> {
-    const max = await (ProjectInvestmentBooking as any).max('bookingId', { transaction });
-    return (max ? parseInt(String(max), 10) + 1 : 1).toString().padStart(6, '0');
-}
+/** Booking references: see utils/bookingRef.ts (nextBookingRef, createWithBookingRef). */
 
 /**
  * A cancelled reinvestment booking gives the matured money back to the matured
