@@ -533,6 +533,17 @@ good, rather than one at a time.
 
 ### Phase 2 — status clean-up
 
+**Status (2026-11-29):** implemented on `feat/booking-status-cleanup`:
+`src/utils/lifecycleShared.ts` (groups, transitions, `maturityDate`) and
+`src/utils/lifecycle.ts` (`transitionLine`); P3 `investment_status_change`
+restricted; P7 `mark-paid-out` + migration 018 (`paid_out_*`, unique
+`booking_id`); P8 `reinvested_profit` retired in code (kept in the ENUM, no
+rows); P9 dashboard and investor report on the shared groups; P10 legacy
+`reinvest` answers 410; P11 `attach-proof` deleted; P12 manual booking names
+the admin; P14 one maturity rule; P15 unique reference with retry; item 7
+`record-payment`. Booking-level changes stay in their routes (guarded in
+phase 1) rather than a `transitionBooking`.
+
 1. `lifecycle.ts` (5.3); move routes onto it. Restrict
    `investment_status_change` to *confirmed → ready_for_withdrawal* with profit
    (P3); fix deny (P4), manual-booking actor (P12).

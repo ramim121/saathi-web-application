@@ -44,6 +44,7 @@ someone confirms or rejects the receipt.
 | Situation | What to do |
 |---|---|
 | Receipt looks right | **Confirm payment** as before |
+| Money came in outside the app (bank, cash, cheque) and the investor sent no receipt | **Record payment** on the booking page: attach the receipt and fill in the payment, and the booking is confirmed in one step (it no longer needs Upload, then Confirm) |
 | Receipt is wrong or unreadable | **Deny** with a reason. The investor then has until the later of the original deadline and **48 hours after the rejection** to send a new one. The units stay held meanwhile |
 | Investor asks for more time (before the deadline) | Booking page → Payment → **Move deadline**. Pick the new day (at most 60 days ahead) and give a reason; it is kept in the booking's history |
 | Deadline already passed, booking not yet cancelled | **Move deadline** still works, but only if the units are still free. If someone else booked them, the system says so and refuses |
@@ -51,6 +52,8 @@ someone confirms or rejects the receipt.
 | Investor uploads a receipt after the deadline | The app refuses it ("This booking expired on …"). Same as above: move the deadline first if the units are free, or make a new booking |
 | Cash or cheque collection **failed** | Press **Failed** under Collection as before. The booking goes back to *awaiting payment* with at least 48 hours to pay |
 | Cancel a booking by hand | As before. A booking with a line that has matured, been paid out or rolled over can no longer be cancelled |
+| Investment matured | **Mark ready for withdrawal** with the actual profit (only on an Active investment). It becomes *Payout due* |
+| Payout sent to the investor | **Mark paid out** on the payout-due investment: date, amount and bank reference. It becomes *Paid out* and leaves the payout queue |
 
 ## Numbers that look different
 
