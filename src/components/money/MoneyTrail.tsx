@@ -14,7 +14,7 @@ import type { BookingTrail, InKind, MoneyPart, MoneySummary, OutKind } from '@/u
 const IN: Record<InKind, { label: string; icon: LucideIcon; tone: string }> = {
     new_money: { label: 'new money', icon: ArrowDownRight, tone: 'tw-text-emerald-700' },
     carried_over: { label: 'carried over', icon: Repeat, tone: 'tw-text-violet-700' },
-    balance_used: { label: 'from profit kept', icon: Repeat, tone: 'tw-text-violet-700' },
+    balance_used: { label: 'profit reinvested', icon: Repeat, tone: 'tw-text-violet-700' },
 };
 
 const OUT: Record<OutKind, { label: string; icon: LucideIcon; tone: string }> = {
@@ -54,7 +54,7 @@ function Part({ p, side }: { p: MoneyPart; side: 'in' | 'out' }) {
                 {p.kind === 'paid_out' && (p.profit ?? 0) > 0.5 && (p.capital ?? 0) < 0.5 && <span className="tw-text-slate-500"> (profit)</span>}
                 {detail && <span className="tw-text-slate-500"> ({detail})</span>}
                 {when && <span className={cx('tw-whitespace-nowrap', p.kind === 'paid_out' && !p.recorded ? 'tw-text-amber-700' : 'tw-text-slate-500')}> · {when}</span>}
-                {p.reference && <span className="tw-break-all tw-text-slate-500"> · ref {p.reference}</span>}
+                {p.reference && <span className="tw-break-words tw-text-slate-500"> · ref {p.reference}</span>}
             </span>
         </li>
     );
@@ -107,11 +107,13 @@ export function BookingMoney({ trail }: { trail: BookingTrail }) {
     );
 }
 
-function Figure({ icon: Icon, label, value, hint, tone }: { icon: LucideIcon; label: string; value: string; hint?: ReactNode; tone?: string }) {
+function Figure({ icon: Icon, label, value, hint, tone, sign }: { icon: LucideIcon; label: string; value: string; hint?: ReactNode; tone?: string; sign?: LucideIcon }) {
+    const Sign = sign;
     return (
-        <div className="tw-min-w-0 tw-flex-1 tw-basis-36">
+        <div className="tw-relative tw-min-w-0">
+            {Sign && <Sign className="tw-absolute -tw-left-5 tw-top-6 tw-hidden tw-h-3.5 tw-w-3.5 tw-text-slate-300 lg:tw-block print:tw-block" aria-hidden />}
             <p className="tw-flex tw-items-center tw-gap-1.5 tw-text-xs tw-font-medium tw-text-slate-500">
-                <Icon className={cx('tw-h-3.5 tw-w-3.5', tone ?? 'tw-text-slate-400')} aria-hidden />
+                <Icon className={cx('tw-h-3.5 tw-w-3.5 tw-shrink-0', tone ?? 'tw-text-slate-400')} aria-hidden />
                 {label}
             </p>
             <p className="tw-mt-1 tw-text-lg tw-font-semibold tw-tabular-nums tw-tracking-tight tw-text-slate-900">{value}</p>
@@ -119,8 +121,6 @@ function Figure({ icon: Icon, label, value, hint, tone }: { icon: LucideIcon; la
         </div>
     );
 }
-
-const Sign = ({ icon: Icon }: { icon: LucideIcon }) => <Icon className="tw-mt-6 tw-hidden tw-h-4 tw-w-4 tw-shrink-0 tw-text-slate-300 sm:tw-block print:tw-block" aria-hidden />;
 
 /** Put in + profit = invested now + paid to them + to be paid. */
 export function MoneySummaryCard({ summary: s }: { summary: MoneySummary }) {
@@ -138,27 +138,25 @@ export function MoneySummaryCard({ summary: s }: { summary: MoneySummary }) {
                     )}
                 </p>
             </div>
-            <div className="tw-mt-4 tw-flex tw-flex-wrap tw-gap-x-4 tw-gap-y-4">
+            <div className="tw-mt-4 tw-grid tw-grid-cols-2 tw-gap-x-8 tw-gap-y-4 lg:tw-grid-cols-5 print:tw-grid-cols-5">
                 <Figure icon={Wallet} tone="tw-text-emerald-600" label="Put in" value={bdt(s.putIn)} hint="new money received" />
-                <Sign icon={Plus} />
                 <Figure
+                    sign={Plus}
                     icon={TrendingUp}
                     tone="tw-text-emerald-600"
                     label="Profit earned"
                     value={bdt(s.profit)}
                     hint={s.profitMissing > 0 ? <span className="tw-text-amber-700">not recorded on {s.profitMissing} finished</span> : 'recorded at maturity'}
                 />
-                <Sign icon={Equal} />
-                <Figure icon={TrendingUp} tone="tw-text-brand-600" label="Invested now" value={bdt(s.investedNow)} />
-                <Sign icon={Plus} />
+                <Figure sign={Equal} icon={TrendingUp} tone="tw-text-brand-600" label="Invested now" value={bdt(s.investedNow)} />
                 <Figure
+                    sign={Plus}
                     icon={ArrowUpRight}
                     label="Paid to them"
                     value={bdt(s.paidOut)}
                     hint={unrecorded > 0.5 ? <span className="tw-text-amber-700">{bdt(unrecorded)} has no payment date on file</span> : s.paidOut > 0 ? 'all with a payment date' : undefined}
                 />
-                <Sign icon={Plus} />
-                <Figure icon={Hourglass} tone="tw-text-sky-600" label="To be paid" value={bdt(s.owed)} hint={s.owed > 0 ? 'payout due or held for them' : undefined} />
+                <Figure sign={Plus} icon={Hourglass} tone="tw-text-sky-600" label="To be paid" value={bdt(s.owed)} hint={s.owed > 0 ? 'payout due or held for them' : undefined} />
             </div>
             {!s.balanced && (
                 <p className="tw-mt-4 tw-rounded-lg tw-bg-amber-50 tw-px-3 tw-py-2 tw-text-sm tw-text-amber-800">
