@@ -1,5 +1,6 @@
 import { QueryTypes } from 'sequelize';
 import sequelize from '@/config/db';
+import { CARRIED_SHARE_SQL } from '@/utils/moneySql';
 
 /**
  * The rows behind each dashboard tile.
@@ -98,8 +99,8 @@ export async function loadDashboardDetail(): Promise<DashboardDetail> {
                p.investment_type AS investmentType,
                pi.unit_purchased AS units,
                ${AMOUNT} AS capital,
-               CASE WHEN b.booking_type = 'reinvestment' THEN 0 ELSE ${AMOUNT} END AS fresh,
-               CASE WHEN b.booking_type = 'reinvestment' THEN ${AMOUNT} ELSE 0 END AS rollover,
+               ${AMOUNT} * (1 - ${CARRIED_SHARE_SQL}) AS fresh,
+               ${AMOUNT} * ${CARRIED_SHARE_SQL} AS rollover,
                pi.actual_profit_amount AS profit,
                COALESCE(b.payment_date, pi.investment_date, pi.created_at) AS investmentDate,
                ${MATURITY} AS maturityDate,

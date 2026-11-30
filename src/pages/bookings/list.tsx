@@ -24,6 +24,7 @@ interface BookingListProps {
     idProjectInvestmentBookings: number;
     bookingId: string;
     bookingType?: string;
+    sourceRef?: string | null;
     createdAt?: string;
     User: {
         fullName: string;
@@ -213,7 +214,7 @@ function List() {
                                     <span className="tw-block tw-text-xs tw-tabular-nums tw-text-slate-400">internal {booking.idProjectInvestmentBookings}</span>
                                     {booking.bookingType === "reinvestment" && (
                                         <span className="tw-mt-1 tw-inline-block">
-                                            <Pill tone="violet" dot={false}>Reinvestment</Pill>
+                                            <Pill tone="violet" dot={false}>{booking.sourceRef ? `Rolled over from #${booking.sourceRef}` : "Reinvestment"}</Pill>
                                         </span>
                                     )}
                                 </td>

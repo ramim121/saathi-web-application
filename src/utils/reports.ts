@@ -1,5 +1,6 @@
 import { QueryTypes } from 'sequelize';
 import sequelize from '@/config/db';
+import { CARRIED_SHARE_SQL } from '@/utils/moneySql';
 
 /**
  * Operational reports.
@@ -103,7 +104,7 @@ export async function loadReports(range: ReportRange): Promise<Reports> {
                pi.unit_purchased AS units,
                p.unit_investment_value AS unitValue,
                ${AMOUNT} AS capital,
-               CASE WHEN b.booking_type = 'reinvestment' THEN 'Rollover' ELSE 'Fresh' END AS source,
+               CASE WHEN ${CARRIED_SHARE_SQL} >= 0.9999 THEN 'Rollover' WHEN ${CARRIED_SHARE_SQL} <= 0.0001 THEN 'Fresh' ELSE 'Part rollover' END AS source,
                pi.investment_status AS status,
                ${PLACED} AS placedOn,
                ${MATURITY} AS maturesOn

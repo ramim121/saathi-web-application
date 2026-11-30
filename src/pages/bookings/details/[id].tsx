@@ -44,6 +44,8 @@ import { bdt, bdtExact, bdtRange, date, daysFromToday, plural, relativeDays } fr
 import { capitalise, dhakaStamp, investmentStatus, paymentStatus, utcStamp } from '@/ui/status';
 import { ReinvestDialog } from '@/components/bookings/ReinvestDialog';
 import { InvestorBalance } from '@/components/bookings/InvestorBalance';
+import { BookingMoney } from '@/components/money/MoneyTrail';
+import type { BookingTrail } from '@/utils/moneyTrailShared';
 
 interface DetailsProps {
     idProjectInvestmentBookings: number;
@@ -55,6 +57,8 @@ interface DetailsProps {
     /** Carried over from the matured investment; the rest of paymentAmount is the top-up. */
     reinvestedAmount?: number | string;
     reinvestmentSource?: { idProjectInvestmentBookings: number | null; bookingId: string | null; projectName: string | null } | null;
+    /** Where this booking's money came from and went (utils/moneyTrailShared.ts). */
+    moneyTrail?: BookingTrail | null;
     createdAt?: string;
     idUserBanks: number;
     User: {
@@ -1453,6 +1457,12 @@ function Details() {
                             ))
                         )}
                     </div>
+
+                    {loaded && details.moneyTrail && details.cancelled !== 'yes' && (
+                        <Section title="Where this money came from and went" icon={ArrowUpRight}>
+                            <BookingMoney trail={details.moneyTrail} />
+                        </Section>
+                    )}
 
                     {loaded && (
                         <div className="tw-grid tw-grid-cols-1 tw-gap-4 lg:tw-grid-cols-3">

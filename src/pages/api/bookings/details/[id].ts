@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from 'next';
 import { ProjectInvestmentBooking, ProjectInvestor, ProjectPartnerInvestor, ProjectPartner, Project, User, UserBank, Bank, BankBranch, ProjectInvestmentBookingStatus, ProjectInvestorStatus, File, ProjectSpecialBookingReq } from '@/models/__associations';
 import sequelize from '@/config/db';
 import { withCors, requireUser, canAccess, type AuthContext } from '@/utils/auth';
+import { loadMoneyTrail } from '@/utils/moneyTrail';
 import { publicPartnerAttributes } from '@/utils/publicFields';
 import { holdFields, partnerUnitsSql } from '@/utils/bookingHolds';
 import { maturityDate as computeMaturity } from '@/utils/lifecycleShared';
@@ -140,6 +141,15 @@ async function handler(req: NextApiRequest, res: NextApiResponse, auth: AuthCont
                 }
             }
 
+            // Where this booking's money came from and went (additive field).
+            // A failure here must not take the whole booking page down.
+            const moneyTrail = await loadMoneyTrail(Number(result.idUsers))
+                .then((t) => t.bookings.filter((b) => b.id === Number(result.idProjectInvestmentBookings))[0] ?? null)
+                .catch((e) => {
+                    console.error('booking money trail failed:', (e as Error).message);
+                    return null;
+                });
+
             const bookingHistory = await ProjectInvestmentBookingStatus.findAll({
                 where: {
                     idProjectInvestmentBookings: req.query.id
@@ -189,6 +199,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse, auth: AuthCont
                     // The payment deadline (Dhaka end of day, in UTC) and the derived state.
                     ...holdFields(resultMain),
                     reinvestmentSource,
+                    moneyTrail,
                     ProjectInvestors:
                         resultMain.ProjectInvestors.map((projectInvestor: any) => {
                             const projectInvestorMain = projectInvestor;
