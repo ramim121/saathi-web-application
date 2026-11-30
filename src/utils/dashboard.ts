@@ -7,6 +7,7 @@ import type { PayableWindowSummary } from '@/utils/payablesShared';
 import { dueSql, receiptSinceSql } from '@/utils/bookingHolds';
 import { REVIEW_FLAG_HOURS } from '@/utils/bookingHoldsShared';
 import { EVER_FUNDED, sqlList } from '@/utils/lifecycleShared';
+import { CARRIED_SHARE_SQL, PAID_SQL } from '@/utils/moneySql';
 
 /**
  * Lines that ever brought money in: active, payout due, payout requested, paid
@@ -129,12 +130,11 @@ export async function loadDashboard(): Promise<Dashboard> {
 
     // "Fresh" separates new money from capital that was already with us and has
     // simply been rolled into another project. Reporting the two together would
-    // overstate what actually came in.
+    // overstate what actually came in. Both use what was recorded as paid, and a
+    // reinvestment's top-up counts as fresh (utils/moneySql.ts).
     const fresh = await one<{ amt: string; rolled: string }>(`
-        SELECT COALESCE(SUM(CASE WHEN b.booking_type IS NULL OR b.booking_type <> 'reinvestment'
-                                 THEN pi.unit_purchased * p.unit_investment_value END), 0) amt,
-               COALESCE(SUM(CASE WHEN b.booking_type = 'reinvestment'
-                                 THEN pi.unit_purchased * p.unit_investment_value END), 0) rolled
+        SELECT COALESCE(SUM(${PAID_SQL} * (1 - ${CARRIED_SHARE_SQL})), 0) amt,
+               COALESCE(SUM(${PAID_SQL} * ${CARRIED_SHARE_SQL}), 0) rolled
           FROM project_investors pi
           JOIN projects p ON p.id_projects = pi.id_projects
           LEFT JOIN project_investment_bookings b

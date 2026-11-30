@@ -2,6 +2,8 @@ import { QueryTypes } from 'sequelize';
 import sequelize from '@/config/db';
 import { ACTIVE, CANCELLED, MATURED_OPEN, PAID_OUT, ROLLED_OVER, type LineStatus } from '@/utils/lifecycleShared';
 import { maturityDate as computeMaturity } from '@/utils/lifecycleShared';
+import { loadMoneyTrail } from '@/utils/moneyTrail';
+import type { MoneyTrail } from '@/utils/moneyTrailShared';
 
 /**
  * Data behind the investor report (/reports/investors).
@@ -135,6 +137,8 @@ export type InvestorDetail = {
     };
     metrics: InvestorMetrics;
     bookings: BookingView[];
+    /** Where every taka came from and went (utils/moneyTrailShared.ts). */
+    money: MoneyTrail;
 };
 
 /* ------------------------------------------------------------------ rows -- */
@@ -360,7 +364,9 @@ export function summarise(bookings: BookingView[]): InvestorMetrics {
         if (b.state !== 'cancelled') m.lastActivityAt = maxIso(m.lastActivityAt, b.placedAt);
 
         const everConfirmed = b.lines.some((l) => ['active', 'matured', 'paid_out', 'reinvested'].includes(l.state));
-        if (b.type === 'reinvestment' && everConfirmed) m.rolledOver += b.reinvestedAmount;
+        // Not only reinvestments: a new booking can be paid with profit kept in
+        // the investor's balance.
+        if (everConfirmed) m.rolledOver += b.reinvestedAmount;
         if (b.type === 'reinvestment' && b.state === 'pending') m.pendingRollover += b.reinvestedAmount;
 
         for (const l of b.lines) {
@@ -411,6 +417,31 @@ export function summarise(bookings: BookingView[]): InvestorMetrics {
     return m;
 }
 
+/**
+ * What was paid back and what was reinvested comes from the money trail, which
+ * knows how much of each matured line moved on: the status alone cannot say
+ * (a "capital + profit" rollover can leave part of the profit to pay out).
+ */
+function settleFromTrail(m: InvestorMetrics, money: MoneyTrail): InvestorMetrics {
+    m.newMoney = money.summary.putIn;
+    m.paidBackCapital = 0;
+    m.profitPaid = 0;
+    m.profitReinvested = 0;
+    for (const b of money.bookings) {
+        for (const l of b.lines) {
+            for (const p of l.out) {
+                if (p.kind === 'paid_out') {
+                    m.paidBackCapital += p.capital ?? 0;
+                    m.profitPaid += p.profit ?? 0;
+                } else if (p.kind === 'rolled_over' || p.kind === 'used_for_booking') {
+                    m.profitReinvested += p.profit ?? 0;
+                }
+            }
+        }
+    }
+    return m;
+}
+
 /* ----------------------------------------------------------------- loads -- */
 
 /** Every investor (merged accounts excluded), with their headline figures. */
@@ -457,7 +488,7 @@ export async function loadInvestorList(): Promise<InvestorListItem[]> {
 export async function loadInvestorDetail(id: number): Promise<InvestorDetail | null> {
     if (!Number.isInteger(id) || id <= 0) return null;
 
-    const [users, rows, banks] = await Promise.all([
+    const [users, rows, banks, money] = await Promise.all([
         sequelize.query<RawUser>(
             `SELECT ${USER_COLUMNS}, u.gender, u.location FROM users u WHERE u.id_users = :id AND u.user_type = 'investor'`,
             { type: QueryTypes.SELECT, replacements: { id } },
@@ -473,6 +504,7 @@ export async function loadInvestorDetail(id: number): Promise<InvestorDetail | n
               LIMIT 1`,
             { type: QueryTypes.SELECT, replacements: { id } },
         ),
+        loadMoneyTrail(id),
     ]);
 
     const u = users[0];
@@ -497,7 +529,8 @@ export async function loadInvestorDetail(id: number): Promise<InvestorDetail | n
                 ? { bank: bank.bank, branch: bank.branch, holder: bank.holder, accountLast4: bank.account ? bank.account.slice(-4) : null }
                 : null,
         },
-        metrics: summarise(bookings),
+        metrics: settleFromTrail(summarise(bookings), money),
         bookings,
+        money,
     };
 }

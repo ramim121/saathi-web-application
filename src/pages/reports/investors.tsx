@@ -43,6 +43,8 @@ import { getRequestOptions } from '@/utils/Fetch';
 import { inter } from '@/ui/font';
 import { bdt, bdtCompact, bdtRange, date, daysFromToday, monthYear, pct, phoneDigits, plural, relativeDays } from '@/ui/format';
 import { Avatar, Card, Kbd, Pill, Segmented, Skeleton, cx, type Tone } from '@/ui/primitives';
+import { BookingMoney, MoneySummaryCard } from '@/components/money/MoneyTrail';
+import type { BookingTrail } from '@/utils/moneyTrailShared';
 
 /**
  * Investor report — the first screen of the admin redesign.
@@ -701,7 +703,7 @@ function Overview({ investors, onPick }: { investors: InvestorListItem[]; onPick
 /* ------------------------------------------------------------- the panel */
 
 function InvestorPanel({ detail }: { detail: InvestorDetail }) {
-    const { investor: inv, metrics: m, bookings } = detail;
+    const { investor: inv, metrics: m, bookings, money } = detail;
     const nid = NID[inv.nid];
 
     return (
@@ -770,7 +772,13 @@ function InvestorPanel({ detail }: { detail: InvestorDetail }) {
                     accent={m.maturedCapital > 0 ? 'sky' : undefined}
                     label="Payout due"
                     value={bdt(m.maturedCapital + m.maturedProfit)}
-                    hint={m.maturedCapital > 0 ? `${bdtCompact(m.maturedCapital)} capital + ${bdtCompact(m.maturedProfit)} profit` : 'nothing waiting'}
+                    hint={
+                        m.maturedCapital > 0
+                            ? `${bdtCompact(m.maturedCapital)} capital + ${bdtCompact(m.maturedProfit)} profit`
+                            : money.summary.owed > 0
+                              ? `nothing matured · ${bdt(money.summary.owed)} held for them`
+                              : 'nothing waiting'
+                    }
                 />
                 <Stat
                     icon={Clock3}
@@ -804,54 +812,9 @@ function InvestorPanel({ detail }: { detail: InvestorDetail }) {
                 />
             </div>
 
-            <Composition m={m} />
-            <Bookings bookings={bookings} m={m} />
+            <MoneySummaryCard summary={money.summary} />
+            <Bookings bookings={bookings} m={m} trails={money.bookings} />
         </div>
-    );
-}
-
-function Composition({ m }: { m: InvestorMetrics }) {
-    const rolled = Math.max(0, m.lifetimeInvested - m.activeCapital - m.maturedCapital - m.paidBackCapital);
-    const parts = [
-        { label: 'Working', value: m.activeCapital, bar: 'tw-bg-brand-600', dot: 'tw-bg-brand-600' },
-        { label: 'Payout due', value: m.maturedCapital, bar: 'tw-bg-sky-500', dot: 'tw-bg-sky-500' },
-        // Matured and moved into a newer booking (that booking's own amount is
-        // counted again under whatever state it is in now).
-        { label: 'Rolled forward', value: rolled, bar: 'tw-bg-violet-400', dot: 'tw-bg-violet-400' },
-        { label: 'Paid back', value: m.paidBackCapital, bar: 'tw-bg-slate-300', dot: 'tw-bg-slate-300' },
-    ];
-    const total = m.lifetimeInvested;
-    if (total <= 0) return null;
-
-    return (
-        <Card className="tw-p-5">
-            <div className="tw-flex tw-flex-wrap tw-items-baseline tw-justify-between tw-gap-2">
-                <h3 className="tw-text-sm tw-font-semibold tw-text-slate-900">Where the money stands</h3>
-                <p className="tw-text-xs tw-text-slate-500">
-                    of <span className="tw-font-medium tw-tabular-nums tw-text-slate-700">{bdt(total)}</span> invested in total
-                </p>
-            </div>
-            <div className="tw-mt-3 tw-flex tw-h-2.5 tw-overflow-hidden tw-rounded-full tw-bg-slate-100" role="img" aria-label="Split of the money invested">
-                {parts
-                    .filter((p) => p.value > 0)
-                    .map((p) => (
-                        <span key={p.label} className={cx('tw-h-full first:tw-rounded-l-full last:tw-rounded-r-full', p.bar)} style={{ width: `${(p.value / total) * 100}%` }} />
-                    ))}
-            </div>
-            <dl className="tw-mt-4 tw-grid tw-grid-cols-2 tw-gap-x-4 tw-gap-y-3 sm:tw-grid-cols-4">
-                {parts.map((p) => (
-                    <div key={p.label}>
-                        <dt className="tw-flex tw-items-center tw-gap-1.5 tw-text-xs tw-text-slate-500">
-                            <span className={cx('tw-h-2 tw-w-2 tw-rounded-full', p.dot)} aria-hidden />
-                            {p.label}
-                        </dt>
-                        <dd className="tw-mt-0.5 tw-text-sm tw-font-semibold tw-tabular-nums tw-text-slate-900">
-                            {bdt(p.value)} <span className="tw-font-normal tw-text-slate-400">{pct((p.value / total) * 100, 0)}</span>
-                        </dd>
-                    </div>
-                ))}
-            </dl>
-        </Card>
     );
 }
 
@@ -864,8 +827,9 @@ const TAB_TEST: Record<BookingTab, (b: BookingView) => boolean> = {
     cancelled: (b) => b.state === 'cancelled',
 };
 
-function Bookings({ bookings, m }: { bookings: BookingView[]; m: InvestorMetrics }) {
+function Bookings({ bookings, m, trails }: { bookings: BookingView[]; m: InvestorMetrics; trails: BookingTrail[] }) {
     const [tab, setTab] = useState<BookingTab>('all');
+    const trailOf = useMemo(() => new Map(trails.map((t) => [t.id, t] as [number, BookingTrail])), [trails]);
     const shown = bookings.filter(TAB_TEST[tab]);
     const tabs = (
         [
@@ -883,7 +847,7 @@ function Bookings({ bookings, m }: { bookings: BookingView[]; m: InvestorMetrics
             <div className="tw-flex tw-flex-wrap tw-items-center tw-justify-between tw-gap-3 tw-border-b tw-border-slate-100 tw-px-5 tw-py-4">
                 <div>
                     <h3 className="tw-text-sm tw-font-semibold tw-text-slate-900">Bookings</h3>
-                    <p className="tw-mt-0.5 tw-text-xs tw-text-slate-500">Newest first. Amounts are what each booking recorded.</p>
+                    <p className="tw-mt-0.5 tw-text-xs tw-text-slate-500">Newest first, with where each amount came from and where it went.</p>
                 </div>
                 <div className="print:tw-hidden">
                     <Segmented label="Filter bookings" options={tabs} value={tab} onChange={setTab} />
@@ -904,7 +868,7 @@ function Bookings({ bookings, m }: { bookings: BookingView[]; m: InvestorMetrics
                         </thead>
                         <tbody>
                             {shown.map((b) => (
-                                <BookingRow key={b.id} b={b} />
+                                <BookingRow key={b.id} b={b} trail={trailOf.get(b.id)} />
                             ))}
                         </tbody>
                     </table>
@@ -922,7 +886,7 @@ function Bookings({ bookings, m }: { bookings: BookingView[]; m: InvestorMetrics
     );
 }
 
-function BookingRow({ b }: { b: BookingView }) {
+function BookingRow({ b, trail }: { b: BookingView; trail?: BookingTrail }) {
     const state = STATE[b.state];
     const single = b.lines.length === 1 ? b.lines[0] : null;
     const start = b.lines.reduce<string | null>((s, l) => (!s || (l.start && l.start < s) ? l.start : s), null);
@@ -949,13 +913,14 @@ function BookingRow({ b }: { b: BookingView }) {
         retNote =
             b.state === 'matured'
                 ? 'due with capital'
-                : b.lines.some((l) => l.status === 'reinvested_full')
-                  ? 'rolled into the next booking'
-                  : 'paid';
+                : // What happened to it is in the row below.
+                  'profit recorded';
     }
 
+    const showTrail = Boolean(trail && b.state !== 'cancelled' && (trail.in.length || trail.lines.some((l) => l.out.length)));
     return (
-        <tr className="tw-border-t tw-border-slate-100 tw-align-top tw-transition hover:tw-bg-slate-50/60">
+        <>
+        <tr className="tw-border-t tw-border-slate-100 tw-align-top">
             <td className="tw-py-3 tw-pl-5 tw-pr-3">
                 <div className="tw-flex tw-flex-wrap tw-items-center tw-gap-x-2 tw-gap-y-0.5">
                     <Link
@@ -1006,6 +971,16 @@ function BookingRow({ b }: { b: BookingView }) {
                 <Pill tone={state.tone}>{state.label}</Pill>
             </td>
         </tr>
+        {showTrail && trail && (
+            <tr className="tw-align-top">
+                <td colSpan={5} className="tw-px-5 tw-pb-4">
+                    <div className="tw-rounded-xl tw-bg-slate-50/80 tw-px-4 tw-py-3 print:tw-bg-white print:tw-px-0">
+                        <BookingMoney trail={trail} />
+                    </div>
+                </td>
+            </tr>
+        )}
+        </>
     );
 }
 

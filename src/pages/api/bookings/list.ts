@@ -70,7 +70,13 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
 		const result = await ProjectInvestmentBooking.findAndCountAll({
 			where: whereClause,
 			// When the receipt under review was sent, for the "waiting" flag.
-			attributes: { include: [[literal(receiptSinceSql('ProjectInvestmentBooking')), 'receiptSubmittedAt']] },
+			// For a reinvestment, the booking its money came from.
+			attributes: {
+				include: [
+					[literal(receiptSinceSql('ProjectInvestmentBooking')), 'receiptSubmittedAt'],
+					[literal('(SELECT sb.booking_id FROM project_investors sl JOIN project_investment_bookings sb ON sb.id_project_investment_bookings = sl.id_project_investment_bookings WHERE sl.id_project_investors = `ProjectInvestmentBooking`.`id_source_project_investors`)'), 'sourceRef'],
+				],
+			},
 			include: [
 				{
 					model: User,
