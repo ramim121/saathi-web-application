@@ -50,6 +50,17 @@ export type LineTrail = {
     out: MoneyPart<OutKind>[];
 };
 
+/** A check of this money against outside evidence (migration 019). Admin only. */
+export type MoneyCheck = {
+    aspect: 'payment' | 'rollover' | 'payout';
+    result: 'verified' | 'partial' | 'not_found';
+    method: 'bank_statement' | 'receipt' | 'rollover' | 'owner';
+    /** The line it is about (payouts); null for the booking's payment. */
+    idLine: number | null;
+    amount: number | null;
+    evidence: string;
+};
+
 export type BookingTrail = {
     id: number;
     ref: string;
@@ -58,7 +69,32 @@ export type BookingTrail = {
     confirmed: boolean;
     in: MoneyPart<InKind>[];
     lines: LineTrail[];
+    /** Only for admins: how this booking's money was checked. */
+    checks?: MoneyCheck[];
 };
+
+export type CheckState = 'verified' | 'partial' | 'unchecked';
+
+/**
+ * One word for a booking: verified when its payment (or rollover) and every
+ * payout it has made are checked and match; partial when something checked
+ * does not fully match or part is unchecked; unchecked when nothing is.
+ */
+export function checkState(b: BookingTrail): CheckState {
+    const checks = b.checks ?? [];
+    if (!checks.length) return 'unchecked';
+    if (checks.some((c) => c.result !== 'verified')) return 'partial';
+    const paid = checks.some((c) => c.aspect === 'payment' || c.aspect === 'rollover');
+    const paidOut = b.lines.filter((l) => l.out.some((p) => p.kind === 'paid_out'))
+    const payoutsChecked = paidOut.every((l) => checks.some((c) => c.aspect === 'payout' && c.idLine === l.idLine));
+    return paid && payoutsChecked ? 'verified' : 'partial';
+}
+
+export function checkCounts(bookings: BookingTrail[]): Record<CheckState, number> {
+    const out: Record<CheckState, number> = { verified: 0, partial: 0, unchecked: 0 };
+    for (const b of bookings) if (b.confirmed) out[checkState(b)] += 1;
+    return out;
+}
 
 export type MoneySummary = {
     /** Money the investor sent (rollovers and balance not counted again). */

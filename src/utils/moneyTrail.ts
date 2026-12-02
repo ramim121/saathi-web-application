@@ -1,6 +1,6 @@
 import { QueryTypes } from 'sequelize';
 import sequelize from '@/config/db';
-import { buildMoneyTrail, type MoneyTrail, type TrailBooking, type TrailEntry, type TrailLine } from '@/utils/moneyTrailShared';
+import { buildMoneyTrail, type MoneyCheck, type MoneyTrail, type TrailBooking, type TrailEntry, type TrailLine } from '@/utils/moneyTrailShared';
 
 /**
  * Loads one investor's money trail (the rules are in moneyTrailShared.ts).
@@ -15,7 +15,11 @@ const num = (v: unknown): number => {
 const numOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : num(v));
 const text = (v: unknown): string | null => (v === null || v === undefined || v === '' ? null : String(v));
 
-export async function loadMoneyTrail(idUsers: number): Promise<MoneyTrail> {
+/**
+ * `withChecks` adds each booking's evidence checks (migration 019). Admin
+ * screens only: the evidence names bank accounts, some of them other people's.
+ */
+export async function loadMoneyTrail(idUsers: number, opts: { withChecks?: boolean } = {}): Promise<MoneyTrail> {
     const q = (sql: string) => sequelize.query<Record<string, unknown>>(sql, { type: QueryTypes.SELECT, replacements: { id: idUsers } });
     const [lines, bookings, entries] = await Promise.all([
         q(`SELECT pi.id_project_investors AS idLine, pi.id_project_investment_bookings AS idBooking, p.project_name AS project,
@@ -41,7 +45,7 @@ export async function loadMoneyTrail(idUsers: number): Promise<MoneyTrail> {
             ORDER BY id_investor_balance_entries`),
     ]);
 
-    return buildMoneyTrail(
+    const trail = buildMoneyTrail(
         lines.map((r): TrailLine => ({
             idLine: num(r.idLine),
             idBooking: num(r.idBooking),
@@ -78,4 +82,42 @@ export async function loadMoneyTrail(idUsers: number): Promise<MoneyTrail> {
             createdOn: text(r.createdOn),
         })),
     );
+    if (opts.withChecks) {
+        const checks = await loadChecks(idUsers);
+        for (const b of trail.bookings) b.checks = checks.get(b.id) ?? [];
+    }
+    return trail;
+}
+
+/** Evidence checks per booking. An empty map when migration 019 is not applied. */
+async function loadChecks(idUsers: number): Promise<Map<number, MoneyCheck[]>> {
+    const out = new Map<number, MoneyCheck[]>();
+    let rows: Record<string, unknown>[] = [];
+    try {
+        rows = await sequelize.query<Record<string, unknown>>(
+            `SELECT v.id_project_investment_bookings AS idBooking, v.id_project_investors AS idLine, v.aspect, v.result, v.method, v.amount, v.evidence
+               FROM money_verifications v
+               JOIN project_investment_bookings b ON b.id_project_investment_bookings = v.id_project_investment_bookings
+              WHERE b.id_users = :id
+              ORDER BY v.id_money_verifications`,
+            { type: QueryTypes.SELECT, replacements: { id: idUsers } },
+        );
+    } catch (e) {
+        if (!/money_verifications/.test((e as Error).message)) throw e;
+        return out;
+    }
+    for (const r of rows) {
+        const id = num(r.idBooking);
+        const list = out.get(id) ?? [];
+        list.push({
+            aspect: r.aspect as MoneyCheck['aspect'],
+            result: r.result as MoneyCheck['result'],
+            method: r.method as MoneyCheck['method'],
+            idLine: r.idLine === null ? null : num(r.idLine),
+            amount: numOrNull(r.amount),
+            evidence: String(r.evidence ?? ''),
+        });
+        out.set(id, list);
+    }
+    return out;
 }

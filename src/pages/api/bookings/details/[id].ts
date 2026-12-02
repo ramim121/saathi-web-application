@@ -143,7 +143,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse, auth: AuthCont
 
             // Where this booking's money came from and went (additive field).
             // A failure here must not take the whole booking page down.
-            const moneyTrail = await loadMoneyTrail(Number(result.idUsers))
+            const moneyTrail = await loadMoneyTrail(Number(result.idUsers), { withChecks: auth.userType === 'admin' })
                 .then((t) => t.bookings.filter((b) => b.id === Number(result.idProjectInvestmentBookings))[0] ?? null)
                 .catch((e) => {
                     console.error('booking money trail failed:', (e as Error).message);

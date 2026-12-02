@@ -44,7 +44,7 @@ import { bdt, bdtExact, bdtRange, date, daysFromToday, plural, relativeDays } fr
 import { capitalise, dhakaStamp, investmentStatus, paymentStatus, utcStamp } from '@/ui/status';
 import { ReinvestDialog } from '@/components/bookings/ReinvestDialog';
 import { InvestorBalance } from '@/components/bookings/InvestorBalance';
-import { BookingMoney } from '@/components/money/MoneyTrail';
+import { BookingMoney, VerifyBadge } from '@/components/money/MoneyTrail';
 import type { BookingTrail } from '@/utils/moneyTrailShared';
 
 interface DetailsProps {
@@ -1460,6 +1460,9 @@ function Details() {
 
                     {loaded && details.moneyTrail && details.cancelled !== 'yes' && (
                         <Section title="Where this money came from and went" icon={ArrowUpRight}>
+                            <div className="tw-mb-3">
+                                <VerifyBadge trail={details.moneyTrail} />
+                            </div>
                             <BookingMoney trail={details.moneyTrail} />
                         </Section>
                     )}

@@ -43,7 +43,7 @@ import { getRequestOptions } from '@/utils/Fetch';
 import { inter } from '@/ui/font';
 import { bdt, bdtCompact, bdtRange, date, daysFromToday, monthYear, pct, phoneDigits, plural, relativeDays } from '@/ui/format';
 import { Avatar, Card, Kbd, Pill, Segmented, Skeleton, cx, type Tone } from '@/ui/primitives';
-import { BookingMoney, MoneySummaryCard } from '@/components/money/MoneyTrail';
+import { BookingMoney, MoneySummaryCard, VerifyBadge } from '@/components/money/MoneyTrail';
 import type { BookingTrail } from '@/utils/moneyTrailShared';
 
 /**
@@ -812,7 +812,7 @@ function InvestorPanel({ detail }: { detail: InvestorDetail }) {
                 />
             </div>
 
-            <MoneySummaryCard summary={money.summary} />
+            <MoneySummaryCard summary={money.summary} bookings={money.bookings} />
             <Bookings bookings={bookings} m={m} trails={money.bookings} />
         </div>
     );
@@ -969,6 +969,11 @@ function BookingRow({ b, trail }: { b: BookingView; trail?: BookingTrail }) {
             </td>
             <td className="tw-py-3 tw-pl-3 tw-pr-5 tw-text-right">
                 <Pill tone={state.tone}>{state.label}</Pill>
+                {trail && b.state !== 'cancelled' && (
+                    <div className="tw-mt-1.5">
+                        <VerifyBadge trail={trail} />
+                    </div>
+                )}
             </td>
         </tr>
         {showTrail && trail && (
