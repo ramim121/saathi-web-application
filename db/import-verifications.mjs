@@ -1,13 +1,15 @@
 /**
  * Writes evidence checks (migration 019) from a reconciliation file.
  *
- *   node db/import-verifications.mjs <checks.json> <batch> [--apply] [--env .env.x]
+ *   node db/import-verifications.mjs <checks.json> <batch> [--apply] [--skip-missing] [--env .env.x]
  *
  * <checks.json> is an array of
  *   { booking: "000060", line: 277 | null, aspect, result, method, amount, evidence }
  * Every row of <batch> is replaced in one transaction: delete the batch, then
  * insert the file. Each booking must exist, and each line must belong to its
- * booking. Without --apply the transaction is rolled back.
+ * booking. Without --apply the transaction is rolled back. --skip-missing
+ * leaves out rows whose booking does not exist (a staging copy older than the
+ * file); without it a missing booking stops the run.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -17,6 +19,7 @@ import mysql from "mysql2/promise";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const apply = args.includes("--apply");
+const skipMissing = args.includes("--skip-missing");
 const envFile = args.includes("--env") ? args[args.indexOf("--env") + 1] : ".env";
 const [file, batch] = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--env");
 if (!file || !batch || !/^[a-z0-9._-]{3,40}$/i.test(batch)) {
@@ -50,6 +53,10 @@ try {
     for (const r of rows) {
         if (!ASPECTS.includes(r.aspect) || !RESULTS.includes(r.result) || !METHODS.includes(r.method)) throw new Error(`bad values in ${JSON.stringify(r)}`);
         const [[b]] = await db.query("SELECT id_project_investment_bookings id FROM project_investment_bookings WHERE booking_id = ?", [r.booking]);
+        if (!b && skipMissing) {
+            counts.skipped = (counts.skipped || 0) + 1;
+            continue;
+        }
         if (!b) throw new Error(`no booking #${r.booking}`);
         if (r.line) {
             const [[l]] = await db.query("SELECT id_project_investors id FROM project_investors WHERE id_project_investors = ? AND id_project_investment_bookings = ?", [r.line, b.id]);
