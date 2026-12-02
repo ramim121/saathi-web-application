@@ -4,6 +4,7 @@ import { ACTIVE, CANCELLED, MATURED_OPEN, PAID_OUT, ROLLED_OVER, type LineStatus
 import { maturityDate as computeMaturity } from '@/utils/lifecycleShared';
 import { loadMoneyTrail } from '@/utils/moneyTrail';
 import type { MoneyTrail } from '@/utils/moneyTrailShared';
+import { loadInvestorIssues, type MoneyIssue } from '@/utils/moneyIssues';
 
 /**
  * Data behind the investor report (/reports/investors).
@@ -139,6 +140,8 @@ export type InvestorDetail = {
     bookings: BookingView[];
     /** Where every taka came from and went (utils/moneyTrailShared.ts). */
     money: MoneyTrail;
+    /** Money questions still to resolve, and resolved ones (migration 020). */
+    issues: MoneyIssue[];
 };
 
 /* ------------------------------------------------------------------ rows -- */
@@ -488,7 +491,7 @@ export async function loadInvestorList(): Promise<InvestorListItem[]> {
 export async function loadInvestorDetail(id: number): Promise<InvestorDetail | null> {
     if (!Number.isInteger(id) || id <= 0) return null;
 
-    const [users, rows, banks, money] = await Promise.all([
+    const [users, rows, banks, money, issues] = await Promise.all([
         sequelize.query<RawUser>(
             `SELECT ${USER_COLUMNS}, u.gender, u.location FROM users u WHERE u.id_users = :id AND u.user_type = 'investor'`,
             { type: QueryTypes.SELECT, replacements: { id } },
@@ -505,6 +508,7 @@ export async function loadInvestorDetail(id: number): Promise<InvestorDetail | n
             { type: QueryTypes.SELECT, replacements: { id } },
         ),
         loadMoneyTrail(id, { withChecks: true }),
+        loadInvestorIssues(id),
     ]);
 
     const u = users[0];
@@ -532,5 +536,6 @@ export async function loadInvestorDetail(id: number): Promise<InvestorDetail | n
         metrics: settleFromTrail(summarise(bookings), money),
         bookings,
         money,
+        issues,
     };
 }

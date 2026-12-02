@@ -45,6 +45,8 @@ import { capitalise, dhakaStamp, investmentStatus, paymentStatus, utcStamp } fro
 import { ReinvestDialog } from '@/components/bookings/ReinvestDialog';
 import { InvestorBalance } from '@/components/bookings/InvestorBalance';
 import { BookingMoney, VerifyBadge } from '@/components/money/MoneyTrail';
+import { IssuesCard } from '@/components/money/MoneyIssues';
+import type { MoneyIssue } from '@/utils/moneyIssues';
 import type { BookingTrail } from '@/utils/moneyTrailShared';
 
 interface DetailsProps {
@@ -59,6 +61,8 @@ interface DetailsProps {
     reinvestmentSource?: { idProjectInvestmentBookings: number | null; bookingId: string | null; projectName: string | null } | null;
     /** Where this booking's money came from and went (utils/moneyTrailShared.ts). */
     moneyTrail?: BookingTrail | null;
+    /** Money questions to resolve on this booking (admins only). */
+    moneyIssues?: MoneyIssue[];
     createdAt?: string;
     idUserBanks: number;
     User: {
@@ -1457,6 +1461,10 @@ function Details() {
                             ))
                         )}
                     </div>
+
+                    {loaded && details.moneyIssues && details.moneyIssues.length > 0 && (
+                        <IssuesCard issues={details.moneyIssues} title="To resolve on this booking" />
+                    )}
 
                     {loaded && details.moneyTrail && details.cancelled !== 'yes' && (
                         <Section title="Where this money came from and went" icon={ArrowUpRight}>

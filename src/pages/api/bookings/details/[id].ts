@@ -3,6 +3,7 @@ import { ProjectInvestmentBooking, ProjectInvestor, ProjectPartnerInvestor, Proj
 import sequelize from '@/config/db';
 import { withCors, requireUser, canAccess, type AuthContext } from '@/utils/auth';
 import { loadMoneyTrail } from '@/utils/moneyTrail';
+import { loadInvestorIssues } from '@/utils/moneyIssues';
 import { publicPartnerAttributes } from '@/utils/publicFields';
 import { holdFields, partnerUnitsSql } from '@/utils/bookingHolds';
 import { maturityDate as computeMaturity } from '@/utils/lifecycleShared';
@@ -150,6 +151,11 @@ async function handler(req: NextApiRequest, res: NextApiResponse, auth: AuthCont
                     return null;
                 });
 
+            // Money questions to resolve on this booking (admins only).
+            const moneyIssues = auth.userType === 'admin'
+                ? (await loadInvestorIssues(Number(result.idUsers)).catch(() => [])).filter((i) => i.idBooking === Number(result.idProjectInvestmentBookings))
+                : undefined;
+
             const bookingHistory = await ProjectInvestmentBookingStatus.findAll({
                 where: {
                     idProjectInvestmentBookings: req.query.id
@@ -200,6 +206,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse, auth: AuthCont
                     ...holdFields(resultMain),
                     reinvestmentSource,
                     moneyTrail,
+                    moneyIssues,
                     ProjectInvestors:
                         resultMain.ProjectInvestors.map((projectInvestor: any) => {
                             const projectInvestorMain = projectInvestor;

@@ -44,6 +44,8 @@ import { inter } from '@/ui/font';
 import { bdt, bdtCompact, bdtRange, date, daysFromToday, monthYear, pct, phoneDigits, plural, relativeDays } from '@/ui/format';
 import { Avatar, Card, Kbd, Pill, Segmented, Skeleton, cx, type Tone } from '@/ui/primitives';
 import { BookingMoney, MoneySummaryCard, VerifyBadge } from '@/components/money/MoneyTrail';
+import { IssueBadge, IssuesCard } from '@/components/money/MoneyIssues';
+import { loadOpenIssues, type MoneyIssue } from '@/utils/moneyIssues';
 import type { BookingTrail } from '@/utils/moneyTrailShared';
 
 /**
@@ -63,6 +65,8 @@ import type { BookingTrail } from '@/utils/moneyTrailShared';
 type Props = {
     investors: InvestorListItem[];
     initialDetail: InvestorDetail | null;
+    /** Every open money issue, for the overview. */
+    openIssues: MoneyIssue[];
     error: string | null;
 };
 
@@ -106,7 +110,7 @@ const SORTS: Record<Sort, { label: string; compare: (a: InvestorListItem, b: Inv
 
 /* ===================================================================== page */
 
-export default function InvestorReportPage({ investors: initialInvestors, initialDetail, error }: Props) {
+export default function InvestorReportPage({ investors: initialInvestors, initialDetail, openIssues, error }: Props) {
     const router = useRouter();
     const [investors, setInvestors] = useState(initialInvestors);
     const [query, setQuery] = useState('');
@@ -430,7 +434,12 @@ export default function InvestorReportPage({ investors: initialInvestors, initia
 
                     {/* --------------------------------------------------- panel */}
                     <section className="tw-min-w-0" aria-live="polite">
-                        {!showingDetail && <Overview investors={investors} onPick={select} />}
+                        {!showingDetail && (
+                            <div className="tw-space-y-6">
+                                <IssuesCard issues={openIssues} title="Money questions to resolve" note="From the bank-statement and receipt checks. Mark each one resolved once it is fixed." showInvestor />
+                                <Overview investors={investors} onPick={select} />
+                            </div>
+                        )}
                         {showingDetail && loading && <PanelSkeleton name={selected?.name} />}
                         {showingDetail && !loading && loadError && (
                             <Card className="tw-p-8 tw-text-center">
@@ -704,6 +713,7 @@ function Overview({ investors, onPick }: { investors: InvestorListItem[]; onPick
 
 function InvestorPanel({ detail }: { detail: InvestorDetail }) {
     const { investor: inv, metrics: m, bookings, money } = detail;
+    const [issues, setIssues] = useState(detail.issues);
     const nid = NID[inv.nid];
 
     return (
@@ -812,8 +822,9 @@ function InvestorPanel({ detail }: { detail: InvestorDetail }) {
                 />
             </div>
 
+            <IssuesCard issues={detail.issues} title="To resolve" note="Fix the record or the payment, then mark it resolved with what was done." onChange={setIssues} />
             <MoneySummaryCard summary={money.summary} bookings={money.bookings} />
-            <Bookings bookings={bookings} m={m} trails={money.bookings} />
+            <Bookings bookings={bookings} m={m} trails={money.bookings} issues={issues} />
         </div>
     );
 }
@@ -827,7 +838,7 @@ const TAB_TEST: Record<BookingTab, (b: BookingView) => boolean> = {
     cancelled: (b) => b.state === 'cancelled',
 };
 
-function Bookings({ bookings, m, trails }: { bookings: BookingView[]; m: InvestorMetrics; trails: BookingTrail[] }) {
+function Bookings({ bookings, m, trails, issues }: { bookings: BookingView[]; m: InvestorMetrics; trails: BookingTrail[]; issues: MoneyIssue[] }) {
     const [tab, setTab] = useState<BookingTab>('all');
     const trailOf = useMemo(() => new Map(trails.map((t) => [t.id, t] as [number, BookingTrail])), [trails]);
     const shown = bookings.filter(TAB_TEST[tab]);
@@ -868,7 +879,7 @@ function Bookings({ bookings, m, trails }: { bookings: BookingView[]; m: Investo
                         </thead>
                         <tbody>
                             {shown.map((b) => (
-                                <BookingRow key={b.id} b={b} trail={trailOf.get(b.id)} />
+                                <BookingRow key={b.id} b={b} trail={trailOf.get(b.id)} openIssues={issues.filter((i) => i.status === 'open' && i.idBooking === b.id).length} />
                             ))}
                         </tbody>
                     </table>
@@ -886,7 +897,7 @@ function Bookings({ bookings, m, trails }: { bookings: BookingView[]; m: Investo
     );
 }
 
-function BookingRow({ b, trail }: { b: BookingView; trail?: BookingTrail }) {
+function BookingRow({ b, trail, openIssues }: { b: BookingView; trail?: BookingTrail; openIssues: number }) {
     const state = STATE[b.state];
     const single = b.lines.length === 1 ? b.lines[0] : null;
     const start = b.lines.reduce<string | null>((s, l) => (!s || (l.start && l.start < s) ? l.start : s), null);
@@ -974,6 +985,11 @@ function BookingRow({ b, trail }: { b: BookingView; trail?: BookingTrail }) {
                         <VerifyBadge trail={trail} />
                     </div>
                 )}
+                {openIssues > 0 && (
+                    <div className="tw-mt-1.5">
+                        <IssueBadge count={openIssues} />
+                    </div>
+                )}
             </td>
         </tr>
         {showTrail && trail && (
@@ -1024,12 +1040,13 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
 
     const id = Number(context.query.id);
     try {
-        const [investors, initialDetail] = await Promise.all([
+        const [investors, initialDetail, openIssues] = await Promise.all([
             loadInvestorList(),
             Number.isInteger(id) && id > 0 ? loadInvestorDetail(id) : Promise.resolve(null),
+            loadOpenIssues(),
         ]);
-        return { props: { investors, initialDetail, error: null } satisfies Props };
+        return { props: { investors, initialDetail, openIssues, error: null } satisfies Props };
     } catch (error) {
-        return { props: { investors: [], initialDetail: null, error: (error as Error).message } satisfies Props };
+        return { props: { investors: [], initialDetail: null, openIssues: [], error: (error as Error).message } satisfies Props };
     }
 }
