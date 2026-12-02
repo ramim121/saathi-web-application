@@ -14,15 +14,11 @@ import {
     LayoutDashboard,
     MessageSquareQuote,
     Network,
-    Package,
-    PackagePlus,
     PieChart,
     Ruler,
     ShieldPlus,
-    ShoppingBag,
     SlidersHorizontal,
     Sparkles,
-    Tags,
     UserPlus,
     Users,
     Wallet,
@@ -36,6 +32,9 @@ import {
  * `match` lists route prefixes (Next's pathname, e.g. /bookings/details/[id])
  * that belong to the item, so a detail or edit page lights up the list it came
  * from. Without `match`, an item is active only on its own href.
+ *
+ * Shathi Mart is not in the menu (owner, 2026-12-02: it was removed from the
+ * app). Its pages (/products, /orders) still exist and open by address.
  */
 export type NavItem = {
     label: string;
@@ -81,15 +80,6 @@ export const NAV: NavGroup[] = [
         items: [
             { label: 'All projects', href: '/projects/list', icon: FolderKanban, match: ['/projects/list', '/projects/details', '/projects/edit', '/projects/create'] },
             { label: 'Partner assignment', href: '/projects/partner_assign', icon: Network },
-        ],
-    },
-    {
-        label: 'Shathi Mart',
-        items: [
-            { label: 'Products', href: '/products/list', icon: Package, match: ['/products/list', '/products/details'] },
-            { label: 'New product', href: '/products/create', icon: PackagePlus },
-            { label: 'Categories', href: '/products/category', icon: Tags },
-            { label: 'Orders', href: '/orders/list', icon: ShoppingBag, match: ['/orders/list', '/orders/details'] },
         ],
     },
     {
