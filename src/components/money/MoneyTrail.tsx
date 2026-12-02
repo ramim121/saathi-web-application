@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { ArrowDownRight, ArrowUpRight, Banknote, Equal, Hourglass, Plus, Repeat, TrendingUp, Wallet, type LucideIcon } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Banknote, BadgeCheck, CircleAlert, Equal, Hourglass, Plus, Repeat, TrendingUp, Wallet, type LucideIcon } from 'lucide-react';
 import { bdt, date } from '@/ui/format';
 import { Card, cx } from '@/ui/primitives';
-import type { BookingTrail, InKind, MoneyPart, MoneySummary, OutKind } from '@/utils/moneyTrailShared';
+import { checkCounts, checkState, type BookingTrail, type CheckState, type InKind, type MoneyCheck, type MoneyPart, type MoneySummary, type OutKind } from '@/utils/moneyTrailShared';
 
 /**
  * Where an investor's money came from and where it went. Every figure comes
@@ -69,6 +69,70 @@ function Side({ title, children }: { title: string; children: ReactNode }) {
     );
 }
 
+const METHOD: Record<MoneyCheck['method'], string> = {
+    bank_statement: 'Bank statement',
+    receipt: 'Receipt',
+    rollover: 'Rollover',
+    owner: 'Owner',
+};
+
+const STATE_LOOK: Record<CheckState, { label: string; cls: string; icon: LucideIcon }> = {
+    verified: { label: 'Verified', cls: 'tw-bg-emerald-50 tw-text-emerald-700 tw-ring-emerald-600/20', icon: BadgeCheck },
+    payment_verified: { label: 'Payment verified', cls: 'tw-bg-emerald-50 tw-text-emerald-700 tw-ring-emerald-600/20', icon: BadgeCheck },
+    partial: { label: 'Partly verified', cls: 'tw-bg-amber-50 tw-text-amber-800 tw-ring-amber-600/20', icon: CircleAlert },
+    unchecked: { label: 'Not checked', cls: 'tw-bg-slate-50 tw-text-slate-500 tw-ring-slate-500/10', icon: CircleAlert },
+};
+
+/** Verified / Partly verified / Not checked, with the evidence on hover. */
+export function VerifyBadge({ trail }: { trail: BookingTrail }) {
+    if (!trail.confirmed) return null;
+    const state = checkState(trail);
+    const look = STATE_LOOK[state];
+    const Icon = look.icon;
+    const title = (trail.checks ?? []).map((c) => `${METHOD[c.method]}: ${c.evidence}`).join('\n') || 'No evidence checked yet';
+    return (
+        <span title={title} className={cx('tw-inline-flex tw-items-center tw-gap-1 tw-whitespace-nowrap tw-rounded-full tw-px-2 tw-py-0.5 tw-text-[11px] tw-font-semibold tw-ring-1 tw-ring-inset', look.cls)}>
+            <Icon className="tw-h-3 tw-w-3" aria-hidden />
+            {look.label}
+        </span>
+    );
+}
+
+/** Each check of this booking's money: what was compared with what. */
+function Checks({ trail }: { trail: BookingTrail }) {
+    const checks = trail.checks;
+    if (!checks) return null;
+    const name = (id: number | null) => (id ? trail.lines.filter((l) => l.idLine === id)[0]?.project : null);
+    return (
+        <div className="md:tw-col-span-2">
+            <p className="tw-text-[11px] tw-font-semibold tw-uppercase tw-tracking-wider tw-text-slate-500">How it was checked</p>
+            {checks.length ? (
+                <ul className="tw-mt-1.5 tw-space-y-1.5">
+                    {checks.map((c, i) => (
+                        <li key={i} className="tw-flex tw-items-start tw-gap-2 tw-text-[13px] tw-leading-5">
+                            {c.result === 'verified' ? (
+                                <BadgeCheck className="tw-mt-0.5 tw-h-3.5 tw-w-3.5 tw-shrink-0 tw-text-emerald-600" aria-label="Verified" />
+                            ) : (
+                                <CircleAlert className="tw-mt-0.5 tw-h-3.5 tw-w-3.5 tw-shrink-0 tw-text-amber-600" aria-label={c.result === 'partial' ? 'Partly verified' : 'Not found'} />
+                            )}
+                            <span className="tw-min-w-0 tw-text-slate-700">
+                                <span className="tw-font-medium tw-text-slate-900">
+                                    {c.aspect === 'payout' ? `Payout${trail.lines.length > 1 && name(c.idLine) ? ` (${name(c.idLine)})` : ''}` : c.aspect === 'rollover' ? 'Rollover' : 'Payment'}
+                                </span>
+                                {c.method !== 'rollover' && <span className="tw-text-slate-400"> · {METHOD[c.method]}</span>}
+                                <span className="tw-text-slate-400"> · </span>
+                                {c.evidence}
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+            ) : (
+                <p className="tw-mt-1.5 tw-text-[13px] tw-text-slate-500">No outside evidence has been matched to this booking yet.</p>
+            )}
+        </div>
+    );
+}
+
 /** One booking: what paid for it, and what became of each line. */
 export function BookingMoney({ trail }: { trail: BookingTrail }) {
     if (!trail.in.length && !trail.lines.some((l) => l.out.length)) return null;
@@ -103,6 +167,7 @@ export function BookingMoney({ trail }: { trail: BookingTrail }) {
                     ))}
                 </div>
             </Side>
+            <Checks trail={trail} />
         </div>
     );
 }
@@ -122,8 +187,25 @@ function Figure({ icon: Icon, label, value, hint, tone, sign }: { icon: LucideIc
     );
 }
 
+function VerifyLine({ bookings }: { bookings: BookingTrail[] }) {
+    const n = checkCounts(bookings);
+    const total = n.verified + n.payment_verified + n.partial + n.unchecked;
+    if (!total) return null;
+    return (
+        <p className="tw-mt-4 tw-flex tw-flex-wrap tw-items-center tw-gap-x-3 tw-gap-y-1 tw-border-t tw-border-slate-100 tw-pt-3 tw-text-xs tw-text-slate-600">
+            <span className="tw-font-semibold tw-text-slate-800">Checked against bank statements and receipts:</span>
+            <span className="tw-inline-flex tw-items-center tw-gap-1 tw-text-emerald-700">
+                <BadgeCheck className="tw-h-3.5 tw-w-3.5" aria-hidden /> {n.verified} of {total} bookings verified
+            </span>
+            {n.payment_verified > 0 && <span className="tw-text-emerald-700">{n.payment_verified} payment verified, a payout not yet proven</span>}
+            {n.partial > 0 && <span className="tw-text-amber-700">{n.partial} partly</span>}
+            {n.unchecked > 0 && <span className="tw-text-slate-500">{n.unchecked} not checked</span>}
+        </p>
+    );
+}
+
 /** Put in + profit = invested now + paid to them + to be paid. */
-export function MoneySummaryCard({ summary: s }: { summary: MoneySummary }) {
+export function MoneySummaryCard({ summary: s, bookings }: { summary: MoneySummary; bookings?: BookingTrail[] }) {
     if (s.putIn <= 0 && s.rolledOver <= 0) return null;
     const unrecorded = s.paidOut - s.paidOutRecorded;
     return (
@@ -158,6 +240,7 @@ export function MoneySummaryCard({ summary: s }: { summary: MoneySummary }) {
                 />
                 <Figure sign={Plus} icon={Hourglass} tone="tw-text-sky-600" label="To be paid" value={bdt(s.owed)} hint={s.owed > 0 ? 'payout due or held for them' : undefined} />
             </div>
+            {bookings && bookings.some((b) => b.checks) && <VerifyLine bookings={bookings} />}
             {!s.balanced && (
                 <p className="tw-mt-4 tw-rounded-lg tw-bg-amber-50 tw-px-3 tw-py-2 tw-text-sm tw-text-amber-800">
                     These figures do not add up: some records of this investor contradict each other and need checking.

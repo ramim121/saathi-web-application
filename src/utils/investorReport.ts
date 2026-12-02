@@ -504,7 +504,7 @@ export async function loadInvestorDetail(id: number): Promise<InvestorDetail | n
               LIMIT 1`,
             { type: QueryTypes.SELECT, replacements: { id } },
         ),
-        loadMoneyTrail(id),
+        loadMoneyTrail(id, { withChecks: true }),
     ]);
 
     const u = users[0];
