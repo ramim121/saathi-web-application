@@ -78,6 +78,7 @@ const METHOD: Record<MoneyCheck['method'], string> = {
 
 const STATE_LOOK: Record<CheckState, { label: string; cls: string; icon: LucideIcon }> = {
     verified: { label: 'Verified', cls: 'tw-bg-emerald-50 tw-text-emerald-700 tw-ring-emerald-600/20', icon: BadgeCheck },
+    payment_verified: { label: 'Payment verified', cls: 'tw-bg-emerald-50 tw-text-emerald-700 tw-ring-emerald-600/20', icon: BadgeCheck },
     partial: { label: 'Partly verified', cls: 'tw-bg-amber-50 tw-text-amber-800 tw-ring-amber-600/20', icon: CircleAlert },
     unchecked: { label: 'Not checked', cls: 'tw-bg-slate-50 tw-text-slate-500 tw-ring-slate-500/10', icon: CircleAlert },
 };
@@ -118,7 +119,8 @@ function Checks({ trail }: { trail: BookingTrail }) {
                                 <span className="tw-font-medium tw-text-slate-900">
                                     {c.aspect === 'payout' ? `Payout${trail.lines.length > 1 && name(c.idLine) ? ` (${name(c.idLine)})` : ''}` : c.aspect === 'rollover' ? 'Rollover' : 'Payment'}
                                 </span>
-                                <span className="tw-text-slate-400"> · {METHOD[c.method]} · </span>
+                                {c.method !== 'rollover' && <span className="tw-text-slate-400"> · {METHOD[c.method]}</span>}
+                                <span className="tw-text-slate-400"> · </span>
                                 {c.evidence}
                             </span>
                         </li>
@@ -187,7 +189,7 @@ function Figure({ icon: Icon, label, value, hint, tone, sign }: { icon: LucideIc
 
 function VerifyLine({ bookings }: { bookings: BookingTrail[] }) {
     const n = checkCounts(bookings);
-    const total = n.verified + n.partial + n.unchecked;
+    const total = n.verified + n.payment_verified + n.partial + n.unchecked;
     if (!total) return null;
     return (
         <p className="tw-mt-4 tw-flex tw-flex-wrap tw-items-center tw-gap-x-3 tw-gap-y-1 tw-border-t tw-border-slate-100 tw-pt-3 tw-text-xs tw-text-slate-600">
@@ -195,6 +197,7 @@ function VerifyLine({ bookings }: { bookings: BookingTrail[] }) {
             <span className="tw-inline-flex tw-items-center tw-gap-1 tw-text-emerald-700">
                 <BadgeCheck className="tw-h-3.5 tw-w-3.5" aria-hidden /> {n.verified} of {total} bookings verified
             </span>
+            {n.payment_verified > 0 && <span className="tw-text-emerald-700">{n.payment_verified} payment verified, a payout not yet proven</span>}
             {n.partial > 0 && <span className="tw-text-amber-700">{n.partial} partly</span>}
             {n.unchecked > 0 && <span className="tw-text-slate-500">{n.unchecked} not checked</span>}
         </p>

@@ -73,25 +73,28 @@ export type BookingTrail = {
     checks?: MoneyCheck[];
 };
 
-export type CheckState = 'verified' | 'partial' | 'unchecked';
+export type CheckState = 'verified' | 'payment_verified' | 'partial' | 'unchecked';
 
 /**
- * One word for a booking: verified when its payment (or rollover) and every
- * payout it has made are checked and match; partial when something checked
- * does not fully match or part is unchecked; unchecked when nothing is.
+ * One word for a booking:
+ *   verified          its payment (or rollover) and every payout it made match
+ *   payment_verified  the money in matches; a payout it made is not proven yet
+ *   partial           something checked does not fully match
+ *   unchecked         nothing checked yet
  */
 export function checkState(b: BookingTrail): CheckState {
     const checks = b.checks ?? [];
     if (!checks.length) return 'unchecked';
     if (checks.some((c) => c.result !== 'verified')) return 'partial';
     const paid = checks.some((c) => c.aspect === 'payment' || c.aspect === 'rollover');
-    const paidOut = b.lines.filter((l) => l.out.some((p) => p.kind === 'paid_out'))
+    const paidOut = b.lines.filter((l) => l.out.some((p) => p.kind === 'paid_out'));
     const payoutsChecked = paidOut.every((l) => checks.some((c) => c.aspect === 'payout' && c.idLine === l.idLine));
-    return paid && payoutsChecked ? 'verified' : 'partial';
+    if (paid && payoutsChecked) return 'verified';
+    return paid ? 'payment_verified' : 'partial';
 }
 
 export function checkCounts(bookings: BookingTrail[]): Record<CheckState, number> {
-    const out: Record<CheckState, number> = { verified: 0, partial: 0, unchecked: 0 };
+    const out: Record<CheckState, number> = { verified: 0, payment_verified: 0, partial: 0, unchecked: 0 };
     for (const b of bookings) if (b.confirmed) out[checkState(b)] += 1;
     return out;
 }
