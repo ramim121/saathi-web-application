@@ -440,11 +440,14 @@ async function reinvest(body: unknown, file: formidable.File | null, auth: AuthC
             const investor = await User.findByPk((await ProjectInvestmentBooking.findByPk(outcome.newBookingId))!.idUsers);
             if (investor) {
                 const maturities = Array.from(new Set(outcome.lines.map((l: any) => l.maturityDate).filter(Boolean)));
-                const note = outcome.payout > 0 && !outcome.payoutDoneNow
-                    ? ` Your profit of BDT ${fmt(outcome.payout)} will be paid to your bank account.`
-                    : outcome.kept > 0
-                      ? ` BDT ${fmt(outcome.kept)} is kept in your Shathi balance.`
-                      : '';
+                // Appended to the SMS text (notification_templates.sms_template ends with ${data.note}).
+                const note =
+                    (outcome.topUp > 0 ? ` Your top-up of BDT ${fmt(outcome.topUp)} has been received.` : '') +
+                    (outcome.payout > 0 && !outcome.payoutDoneNow
+                        ? ` Your profit of BDT ${fmt(outcome.payout)} will be paid to your bank account.`
+                        : outcome.kept > 0
+                          ? ` BDT ${fmt(outcome.kept)} is kept in your Shathi balance.`
+                          : '');
                 await generateNotification('reinvestment_confirmed', {
                     fullName: investor.fullName,
                     bookingId: outcome.newBookingRef,

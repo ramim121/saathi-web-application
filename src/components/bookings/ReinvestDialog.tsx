@@ -255,8 +255,11 @@ export function ReinvestDialog({ idProjectInvestors, onClose, onDone }: { idProj
                     setProfitAmount('');
                     setProfitPct('');
                 }
+                // The same project if it is still open; otherwise the first open
+                // project the capital buys at least one unit of.
                 const same = o.projects.find((p) => p.idProjects === o.source.project.idProjects);
-                const first = (same ?? o.projects[0])?.idProjects ?? null;
+                const fits = o.projects.find((p) => p.unitInvestmentValue > 0 && p.unitInvestmentValue <= o.source.capital);
+                const first = (same ?? fits ?? o.projects[0])?.idProjects ?? null;
                 setLines([{ key: keyRef.current++, idProjects: first, units: 0, raises: {}, newPartners: [] }]);
                 setUseBalance(o.balance > 0);
                 setMode('capital_profit');
