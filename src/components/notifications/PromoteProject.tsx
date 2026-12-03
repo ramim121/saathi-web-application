@@ -68,6 +68,8 @@ export default function PromoteProject() {
     const [title, setTitle] = useState('');
     const [body, setBody] = useState('');
     const [sending, setSending] = useState(false);
+    const [testUser, setTestUser] = useState('');
+    const [testing, setTesting] = useState(false);
 
     const load = useCallback(async () => {
         try {
@@ -107,6 +109,35 @@ export default function PromoteProject() {
             : reach === 0
               ? 'No investor has the app with notifications on yet.'
               : null;
+
+    /** The same push, only to one account's devices: see it on your own phone first. */
+    const sendTest = async () => {
+        const id = Math.floor(Number(testUser));
+        if (!project || !title.trim() || !body.trim() || !Number.isInteger(id) || id <= 0) return;
+        setTesting(true);
+        try {
+            const res = await fetch(API_URL + 'api/promotions', postRequestOptions({ idProjects: project.idProjects, title: title.trim(), body: body.trim(), testUserId: id }));
+            const json = await res.json();
+            if (!res.ok) {
+                Swal.fire({ icon: 'error', title: 'Test not sent', text: json.message || 'Could not send the test.' });
+                return;
+            }
+            const r = json.data.result as { devices: number; sent: number; failed: number; removed: number; held: number; configured: boolean };
+            Swal.fire({
+                icon: r.sent > 0 ? 'success' : 'warning',
+                title: r.sent > 0 ? `Test sent to ${plural(r.sent, 'device')} of user ${id}` : `The test reached no device of user ${id}`,
+                text: !r.configured
+                    ? 'Push is not set up on this server.'
+                    : [r.failed ? `${plural(r.failed, 'device')} did not take it${r.removed ? ` (${r.removed} no longer had the app and were removed)` : ''}.` : '', r.held ? `${plural(r.held, 'device')} held back by the staging sandbox.` : '']
+                          .filter(Boolean)
+                          .join(' ') || 'Not counted as a promotion.',
+            });
+        } catch {
+            Swal.fire({ icon: 'error', title: 'Test not sent', text: 'Could not reach the server.' });
+        } finally {
+            setTesting(false);
+        }
+    };
 
     const send = async () => {
         if (!project || problem || !audience) return;
@@ -253,6 +284,15 @@ export default function PromoteProject() {
                             {sending ? 'Sending…' : audience ? `Send to ${plural(audience.users, 'investor')}` : 'Send'}
                         </Button>
                         {problem && project && <p className="tw-text-center tw-text-xs tw-text-slate-500">{problem}</p>}
+                        <div className="tw-flex tw-items-center tw-gap-2 tw-border-t tw-border-slate-100 tw-pt-3">
+                            <div className="tw-w-28">
+                                <Input type="number" min={1} step={1} value={testUser} onChange={(e) => setTestUser(e.target.value)} placeholder="User ID" aria-label="User ID to send a test to" />
+                            </div>
+                            <Button size="sm" variant="secondary" onClick={sendTest} disabled={testing || !project || !title.trim() || !body.trim() || !(Number(testUser) > 0)}>
+                                {testing ? <Loader2 className="tw-h-3.5 tw-w-3.5 tw-animate-spin" aria-hidden /> : <Smartphone className="tw-h-3.5 tw-w-3.5" aria-hidden />} Send a test
+                            </Button>
+                        </div>
+                        <p className="tw-text-xs tw-text-slate-500">A test goes only to that user’s phones and is not counted as a promotion.</p>
                     </div>
                 </div>
             )}

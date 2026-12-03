@@ -215,6 +215,27 @@ async function exclusive<T>(fn: () => Promise<T>): Promise<T> {
     }
 }
 
+/**
+ * A test of a promotion on one account's own devices (any account), before it
+ * goes to everyone. Not recorded as a promotion, so the weekly rotation and
+ * the 10-minute guard are not affected.
+ */
+export async function sendPromotionTest(args: { idProjects: number; title: string; body: string; idUsers: number }): Promise<PushResult> {
+    const project = (await promotableProjects()).find((p) => p.idProjects === args.idProjects);
+    if (!project) throw new PromotionError('This project is not open for investment (closed, completed, or no units left).');
+    const rows = await sequelize.query<{ token: string; idUsers: number }>(
+        'SELECT fcm_token AS token, id_users AS idUsers FROM app_fcm_tokens WHERE id_users = :id',
+        { type: QueryTypes.SELECT, replacements: { id: args.idUsers } },
+    );
+    if (!rows.length) throw new PromotionError(`User ${args.idUsers} has no device with the app signed in, so a test cannot reach them.`);
+    const result = await sendPush(
+        rows.map((r) => ({ token: String(r.token), idUsers: num(r.idUsers) })),
+        { title: args.title, body: args.body, data: { type: 'project', screen: 'project', idProjects: String(project.idProjects) }, imageUrl: project.imageUrl },
+    );
+    console.log(`[promotion] test of project ${project.idProjects} to user ${args.idUsers}: ${result.sent} sent, ${result.failed} failed, ${result.removed} removed, ${result.held} held`);
+    return result;
+}
+
 export async function sendPromotion(args: {
     idProjects: number;
     title?: string | null;
@@ -249,6 +270,7 @@ export async function sendPromotion(args: {
 
         const targets = await audienceTargets();
         const users = new Set(targets.map((t) => t.idUsers)).size;
+        if (!targets.length) throw new PromotionError('No investor has the app with notifications on yet, so there is nobody to send it to.');
         // MySQL INSERT through sequelize.query answers [insertId, affectedRows].
         const [insertId] = (await sequelize.query(
             `INSERT INTO project_promotions (id_projects, source, title, body, image_url, audience_users, devices, status, created_by)

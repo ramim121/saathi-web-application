@@ -13,6 +13,7 @@ import {
     promotionAudience,
     recentPromotions,
     sendPromotion,
+    sendPromotionTest,
 } from '@/utils/projectPromotion';
 
 /**
@@ -22,12 +23,15 @@ import {
  *         and devices a promotion reaches, the weekly schedule and its next
  *         project, and the latest promotions.
  *   POST  { idProjects, title, body }: send it now.
+ *   POST  { idProjects, title, body, testUserId }: send it only to that
+ *         account's devices, as a test (not recorded as a promotion).
  */
 
 const schema = Joi.object({
     idProjects: Joi.number().integer().positive().required().messages({ 'any.required': 'Choose a project' }),
     title: Joi.string().trim().min(1).max(TITLE_MAX).required().messages({ 'string.empty': 'Write a title', 'string.max': `The title can be at most ${TITLE_MAX} characters` }),
     body: Joi.string().trim().min(1).max(BODY_MAX).required().messages({ 'string.empty': 'Write a message', 'string.max': `The message can be at most ${BODY_MAX} characters` }),
+    testUserId: Joi.number().integer().positive().allow(null).messages({ 'number.base': 'Enter a user ID for the test' }),
 });
 
 async function handler(req: NextApiRequest, res: NextApiResponse, auth: AuthContext) {
@@ -53,6 +57,10 @@ async function handler(req: NextApiRequest, res: NextApiResponse, auth: AuthCont
         if (req.method === 'POST') {
             const { error, value } = schema.validate(req.body ?? {}, { abortEarly: false });
             if (error) return res.status(400).json({ success: false, message: error.details.map((d) => d.message).join('. ') });
+            if (value.testUserId) {
+                const result = await sendPromotionTest({ idProjects: value.idProjects, title: value.title, body: value.body, idUsers: value.testUserId });
+                return res.status(200).json({ success: true, data: { test: true, result } });
+            }
             const { promotion, result } = await sendPromotion({ idProjects: value.idProjects, title: value.title, body: value.body, source: 'admin', createdBy: auth.idUsers });
             return res.status(200).json({ success: true, data: { promotion, result } });
         }
