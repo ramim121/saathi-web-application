@@ -58,6 +58,12 @@ const UserBank = sequelize.define<UserBankModel>('UserBank', {
     // Removed accounts disappear from every list, login payload and ownership
     // check by default. Read them with UserBank.unscoped() where history
     // matters (booking details show the account a booking was paid from).
+    //
+    // When including this model, always set `required: false`. Sequelize adds
+    // this scope's `where` to the include and then treats the include as
+    // required (INNER JOIN), so the parent row disappears when it has no
+    // active bank account. From 25 Nov to 3 Dec 2026 that made sign-in (phone,
+    // Google, Apple) and GET /api/user fail for every user without one.
     defaultScope: { where: { status: 'active' } },
 });
 

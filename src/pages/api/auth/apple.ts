@@ -71,7 +71,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
             include: [
                 { model: ProjectInvestor, as: 'Investments', include: [Project] },
                 { model: ProjectPartner, as: 'Partnerships', include: [Project] },
-                { model: UserBank, include: [Bank, BankBranch] },
+                // required: false: see UserBank's defaultScope.
+                { model: UserBank, required: false, include: [Bank, BankBranch] },
             ],
         });
 

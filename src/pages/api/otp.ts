@@ -192,7 +192,9 @@ function signToken(idUsers: number | undefined, userType: string | undefined): s
 }
 
 const USER_INCLUDES = [
-    { model: UserBank, include: [Bank, BankBranch] },
+    // required: false, or a user without an active bank account is not found
+    // (see UserBank's defaultScope) and sign-in tries to create them again.
+    { model: UserBank, required: false, include: [Bank, BankBranch] },
     { model: ProjectInvestor, as: 'Investments', include: [Project] },
     { model: ProjectPartner, as: 'Partnerships', include: [Project] },
 ];
