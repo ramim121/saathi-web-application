@@ -130,6 +130,7 @@ export async function getUserDetails(idUsers: number) {
         include: [
             {
                 model: UserBank,
+                required: false, // see UserBank's defaultScope
                 attributes: ['accountHolderName', 'accountNumber'],
                 include: [
                     { model: Bank, attributes: ['bankNameFull', 'bankNameShort'] },
