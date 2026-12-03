@@ -689,6 +689,9 @@ const RENDERERS: Record<TemplateName, (d: TemplateData, l: EmailLocale) => Rende
             [bn ? 'প্রকল্প' : 'Project', String(d.projectName ?? '')],
             [bn ? 'বিনিয়োগ' : 'Investment', money(d.investmentAmount, l)],
         ];
+        // A reinvestment with a top-up is recorded together with its receipt.
+        const topUp = Number(d.topUpAmount) > 0;
+        if (topUp) rows.push([bn ? 'টপ-আপ (গৃহীত)' : 'Top-up received', money(d.topUpAmount, l)]);
         if (d.startDate) rows.push([bn ? 'শুরু' : 'Starts', bn ? bnDigits(d.startDate) : d.startDate]);
         if (d.maturityDate) rows.push([bn ? 'মেয়াদপূর্তি' : 'Matures', bn ? bnDigits(d.maturityDate) : d.maturityDate]);
         const extra = d.payoutAmount
@@ -708,9 +711,13 @@ const RENDERERS: Record<TemplateName, (d: TemplateData, l: EmailLocale) => Rende
                 heading(bn ? 'আপনার বিনিয়োগ পুনর্বিনিয়োগ হয়েছে' : 'Your investment has been reinvested'),
                 paragraph(greeting(d.fullName, l)),
                 paragraph(
-                    bn
-                        ? 'আপনার মেয়াদপূর্ণ বিনিয়োগটি নতুন বুকিং হিসেবে আবার বিনিয়োগ করা হয়েছে। নতুন কোনো পরিশোধ লাগবে না।'
-                        : 'Your matured investment has been put to work again as a new booking. There is nothing new to pay.',
+                    topUp
+                        ? bn
+                            ? 'আপনার মেয়াদপূর্ণ বিনিয়োগ ও টপ-আপ নতুন বুকিং হিসেবে বিনিয়োগ করা হয়েছে। আপনার টপ-আপ আমরা পেয়েছি।'
+                            : 'Your matured investment and your top-up have been put to work as a new booking. We have received your top-up.'
+                        : bn
+                          ? 'আপনার মেয়াদপূর্ণ বিনিয়োগটি নতুন বুকিং হিসেবে আবার বিনিয়োগ করা হয়েছে। নতুন কোনো পরিশোধ লাগবে না।'
+                          : 'Your matured investment has been put to work again as a new booking. There is nothing new to pay.',
                 ),
                 detailRows(rows),
                 ...(extra ? [paragraph(extra)] : []),
@@ -718,7 +725,13 @@ const RENDERERS: Record<TemplateName, (d: TemplateData, l: EmailLocale) => Rende
             [
                 greetingText(d.fullName, l),
                 '',
-                bn ? 'আপনার মেয়াদপূর্ণ বিনিয়োগটি পুনর্বিনিয়োগ করা হয়েছে।' : 'Your matured investment has been reinvested.',
+                topUp
+                    ? bn
+                        ? 'আপনার মেয়াদপূর্ণ বিনিয়োগ ও টপ-আপ পুনর্বিনিয়োগ করা হয়েছে।'
+                        : 'Your matured investment and your top-up have been reinvested.'
+                    : bn
+                      ? 'আপনার মেয়াদপূর্ণ বিনিয়োগটি পুনর্বিনিয়োগ করা হয়েছে।'
+                      : 'Your matured investment has been reinvested.',
                 '',
                 ...rows.map(([a, b]) => `  ${a}: ${b}`),
                 ...(extra ? ['', extra.replace(/<[^>]+>/g, '')] : []),

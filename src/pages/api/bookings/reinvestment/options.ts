@@ -1,12 +1,32 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
+import { QueryTypes } from 'sequelize';
+import sequelize from '@/config/db';
 import { requireAdmin, withCors } from '@/utils/auth';
 import { balanceOf, loadReinvestSource, openProjects } from '@/utils/reinvestmentServer';
 
 /**
  * GET ?idProjectInvestors=<matured line>: everything the reinvest dialog needs
- * (capital, profit, maturity, the investor's balance, projects open for money).
- * Admins only.
+ * (capital, profit, maturity, the investor's balance, projects open for money,
+ * and the evidence behind the money being carried over). Admins only.
  */
+
+const RANK: Record<string, number> = { verified: 3, partial: 2, not_found: 1 };
+
+/** The best payment/rollover evidence check on a booking (migration 019); null when none or not migrated. */
+async function evidenceOf(idBooking: number | null): Promise<{ result: string; method: string } | null> {
+    if (!idBooking) return null;
+    try {
+        const rows = await sequelize.query<{ result: string; method: string }>(
+            `SELECT result, method FROM money_verifications
+              WHERE id_project_investment_bookings = :id AND aspect IN ('payment', 'rollover')`,
+            { type: QueryTypes.SELECT, replacements: { id: idBooking } },
+        );
+        return rows.sort((a, b) => (RANK[b.result] ?? 0) - (RANK[a.result] ?? 0))[0] ?? null;
+    } catch (e) {
+        if (/money_verifications/.test((e as Error).message)) return null;
+        throw e;
+    }
+}
 async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (req.method !== 'GET') return res.status(405).json({ success: false, message: 'Method not allowed' });
     const id = Number(req.query.idProjectInvestors);
@@ -14,7 +34,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     try {
         const source = await loadReinvestSource(id);
         if (!source) return res.status(404).json({ success: false, message: 'Investment not found' });
-        const [balance, projects] = await Promise.all([balanceOf(source.line.idUsers), openProjects()]);
+        const idSourceBooking = source.booking?.idProjectInvestmentBookings ?? null;
+        const [balance, projects, evidence] = await Promise.all([balanceOf(source.line.idUsers), openProjects(), evidenceOf(idSourceBooking)]);
         const u = source.user as any;
         return res.status(200).json({
             success: true,
@@ -34,6 +55,12 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
                     expectedProfit: source.expectedProfit,
                     eligible: source.eligible,
                     reason: source.reason,
+                    // What stands behind the money carried over: the matured
+                    // booking's receipt and its evidence check, if any.
+                    receipt: {
+                        onFile: Boolean(source.booking?.proofOfPayment),
+                        check: evidence,
+                    },
                     project: {
                         idProjects: source.project?.idProjects,
                         projectName: source.project?.projectName,
