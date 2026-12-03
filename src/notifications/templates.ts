@@ -85,11 +85,23 @@ export type TemplateData = {
         returnRangeMin?: number | string;
         returnRangeMax?: number | string;
     }>;
+    /** Why an admin rejected the NID (migration 016); the user record is passed as the data. */
+    nidRejectionReason?: string | null;
 };
 
 export type Rendered = { subject: string; html: string; text: string };
 
 const url = (path: string) => `${WEB_BASE_URL}${path}`;
+
+/** Where an investor finds their bookings: the app's Portfolio tab (the app is in English), or the website. */
+const WHERE_EN = 'You will find it in the app under Portfolio, or on the website under My investments.';
+const WHERE_BN = 'অ্যাপের Portfolio ট্যাবে বা ওয়েবসাইটের "আমার বিনিয়োগ" অংশে এটি পাবেন।';
+
+/** The admin's reason for rejecting an NID, trimmed; null when none was written. */
+function reasonOf(d: TemplateData): string | null {
+    const r = String(d.nidRejectionReason ?? '').replace(/\s+/g, ' ').trim().replace(/[.。]+$/, '');
+    return r.length >= 3 ? r.slice(0, 300) : null;
+}
 
 /** Bangla digits, for amounts and counts inside Bangla copy. */
 function bnDigits(value: string | number): string {
@@ -304,11 +316,19 @@ const RENDERERS: Record<TemplateName, (d: TemplateData, l: EmailLocale) => Rende
                  * check is almost always a blurry photo, not a fake document,
                  * and the old copy read like an accusation.
                  */
-                paragraph(
-                    bn
-                        ? 'আপনার জমা দেওয়া এনআইডির ছবি আমরা যাচাই করতে পারিনি — সাধারণত ছবি ঝাপসা হলে, আলো কম থাকলে বা কার্ডের কোনো অংশ ছবির বাইরে থাকলে এমন হয়।'
-                        : 'We were not able to verify the NID images you submitted. This is usually a blurred photo, low light, or part of the card falling outside the frame.',
-                ),
+                // The reason the admin wrote when rejecting (migration 016), when there is one.
+                ...(reasonOf(d)
+                    ? [
+                          paragraph(bn ? 'আপনার জমা দেওয়া এনআইডির ছবি আমরা যাচাই করতে পারিনি। কারণ:' : 'We were not able to verify the NID images you submitted. The reason:'),
+                          note(escapeHtml(reasonOf(d) as string)),
+                      ]
+                    : [
+                          paragraph(
+                              bn
+                                  ? 'আপনার জমা দেওয়া এনআইডির ছবি আমরা যাচাই করতে পারিনি — সাধারণত ছবি ঝাপসা হলে, আলো কম থাকলে বা কার্ডের কোনো অংশ ছবির বাইরে থাকলে এমন হয়।'
+                                  : 'We were not able to verify the NID images you submitted. This is usually a blurred photo, low light, or part of the card falling outside the frame.',
+                          ),
+                      ]),
                 paragraph(
                     bn
                         ? 'অ্যাপে গিয়ে দুই পাশের ছবি আবার তুলুন — ভালো আলোয়, পুরো কার্ডটি ফ্রেমের ভেতরে রেখে।'
@@ -324,9 +344,13 @@ const RENDERERS: Record<TemplateName, (d: TemplateData, l: EmailLocale) => Rende
             [
                 greetingText(d.fullName, l),
                 '',
-                bn
-                    ? 'আপনার এনআইডির ছবি যাচাই করা যায়নি — সাধারণত ছবি ঝাপসা বা অসম্পূর্ণ হলে এমন হয়। অ্যাপে গিয়ে দুই পাশের ছবি আবার তুলুন।'
-                    : 'We could not verify your NID images — usually a blurred or partial photo. Please photograph both sides again in the app.',
+                reasonOf(d)
+                    ? bn
+                        ? `আপনার এনআইডির ছবি যাচাই করা যায়নি। কারণ: ${reasonOf(d)}. অ্যাপে গিয়ে দুই পাশের ছবি আবার তুলুন।`
+                        : `We could not verify your NID images. The reason: ${reasonOf(d)}. Please photograph both sides again in the app.`
+                    : bn
+                      ? 'আপনার এনআইডির ছবি যাচাই করা যায়নি — সাধারণত ছবি ঝাপসা বা অসম্পূর্ণ হলে এমন হয়। অ্যাপে গিয়ে দুই পাশের ছবি আবার তুলুন।'
+                      : 'We could not verify your NID images — usually a blurred or partial photo. Please photograph both sides again in the app.',
             ],
         );
     },
@@ -352,7 +376,8 @@ const RENDERERS: Record<TemplateName, (d: TemplateData, l: EmailLocale) => Rende
 
         return build(
             l,
-            bn ? `বুকিং ${ref} নিশ্চিত হয়েছে` : `Booking ${ref} confirmed`,
+            // "Placed", not "confirmed": the payment is still to come.
+            bn ? `বুকিং ${ref} জমা হয়েছে` : `Booking ${ref} is placed`,
             by
                 ? bn ? `${by}-এর মধ্যে পরিশোধ করে রসিদ জমা দিন।` : `Pay and submit the receipt by ${by}.`
                 : bn ? 'নির্ধারিত সময়ের মধ্যে পরিশোধের প্রমাণ জমা দিন।' : 'Submit your proof of payment in time.',
@@ -368,11 +393,11 @@ const RENDERERS: Record<TemplateName, (d: TemplateData, l: EmailLocale) => Rende
                 paragraph(
                     by
                         ? bn
-                            ? `এখন নির্দেশনা অনুযায়ী পরিশোধ সম্পন্ন করে <strong>${escapeHtml(by)}</strong>-এর মধ্যে রসিদ জমা দিন। অ্যাপ বা ওয়েবসাইটে "আমার বিনিয়োগ" অংশে অপশনটি পাবেন।`
-                            : `Complete the payment as instructed, then submit the receipt <strong>by ${escapeHtml(by)}</strong> (Dhaka time). The option is under "My investments" in the app or on the website.`
+                            ? `এখন নির্দেশনা অনুযায়ী পরিশোধ সম্পন্ন করে <strong>${escapeHtml(by)}</strong>-এর মধ্যে রসিদ জমা দিন। ${WHERE_BN}`
+                            : `Complete the payment as instructed, then submit the receipt <strong>by ${escapeHtml(by)}</strong> (Dhaka time). ${WHERE_EN}`
                         : bn
-                            ? 'এখন নির্দেশনা অনুযায়ী পরিশোধ সম্পন্ন করে রসিদ জমা দিন। অ্যাপ বা ওয়েবসাইটে "আমার বিনিয়োগ" অংশে অপশনটি পাবেন।'
-                            : 'Complete the payment as instructed, then submit the receipt. The option is under "My investments" in the app or on the website.',
+                            ? `এখন নির্দেশনা অনুযায়ী পরিশোধ সম্পন্ন করে রসিদ জমা দিন। ${WHERE_BN}`
+                            : `Complete the payment as instructed, then submit the receipt. ${WHERE_EN}`,
                 ),
                 button(bn ? 'রসিদ জমা দিন' : 'Submit proof of payment', url('/account')),
                 note(
@@ -416,8 +441,8 @@ const RENDERERS: Record<TemplateName, (d: TemplateData, l: EmailLocale) => Rende
                 paragraph(greeting(d.fullName, l)),
                 paragraph(
                     bn
-                        ? `আপনার পরিশোধ পাওয়া গেছে এবং বুকিং <strong>${escapeHtml(ref)}</strong> এখন সক্রিয়। প্রকল্পটির অগ্রগতি "আমার বিনিয়োগ" অংশে দেখতে পারবেন।`
-                        : `Your payment has been received and booking <strong>${escapeHtml(ref)}</strong> is now active. You can follow the project under "My investments".`,
+                        ? `আপনার পরিশোধ পাওয়া গেছে এবং বুকিং <strong>${escapeHtml(ref)}</strong> এখন সক্রিয়। প্রকল্পটির অগ্রগতি অ্যাপের Portfolio ট্যাবে (ওয়েবসাইটে "আমার বিনিয়োগ" অংশে) দেখতে পারবেন।`
+                        : `Your payment has been received and booking <strong>${escapeHtml(ref)}</strong> is now active. You can follow the project in the app under Portfolio (or under My investments on the website).`,
                 ),
                 button(bn ? 'আমার বিনিয়োগ' : 'My investments', url('/account')),
             ],
@@ -650,8 +675,8 @@ const RENDERERS: Record<TemplateName, (d: TemplateData, l: EmailLocale) => Rende
                 ]),
                 paragraph(
                     bn
-                        ? 'টপ-আপটি পরিশোধ করে অ্যাপে "আমার বিনিয়োগ" অংশে রসিদ জমা দিন। পরিশোধ নিশ্চিত হলে বিনিয়োগ শুরু হবে।'
-                        : 'Please pay the top-up and upload the receipt in the app, under "My investments". The investment starts when we confirm the payment.',
+                        ? 'টপ-আপটি পরিশোধ করে অ্যাপের Portfolio ট্যাবে রসিদ জমা দিন। পরিশোধ নিশ্চিত হলে বিনিয়োগ শুরু হবে।'
+                        : 'Please pay the top-up and upload the receipt in the app, under Portfolio. The investment starts when we confirm the payment.',
                 ),
                 button(bn ? 'রসিদ জমা দিন' : 'Upload the receipt', url('/account')),
                 note(
@@ -839,8 +864,8 @@ const RENDERERS: Record<TemplateName, (d: TemplateData, l: EmailLocale) => Rende
                 detailRows(rows),
                 paragraph(
                     bn
-                        ? 'এর মধ্যে পরিশোধ করে "আমার বিনিয়োগ" অংশে রসিদ জমা দিন। সময়মতো রসিদ জমা না পড়লে বুকিংটি বাতিল হবে।'
-                        : 'Please pay and submit the receipt under "My investments" by then (Dhaka time). A booking with no receipt by its deadline is cancelled.',
+                        ? `এর মধ্যে পরিশোধ করে রসিদ জমা দিন। ${WHERE_BN} সময়মতো রসিদ জমা না পড়লে বুকিংটি বাতিল হবে।`
+                        : `Please pay and submit the receipt by then (Dhaka time). ${WHERE_EN} A booking with no receipt by its deadline is cancelled.`,
                 ),
                 button(bn ? 'রসিদ জমা দিন' : 'Submit proof of payment', url('/account')),
                 note(

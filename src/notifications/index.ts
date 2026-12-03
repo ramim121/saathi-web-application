@@ -7,7 +7,8 @@ import { UserModel } from "@/models/User";
 import AppFcmToken from "@/models/AppFcmToken";
 import fs from 'fs';
 import sendSms from "@/utils/SendSms";
-import sendNotif, { sendNotificationToTopic } from "@/config/fcm";
+import { sendNotificationToTopic } from "@/config/fcm";
+import { pushToUser } from "@/utils/push";
 import sendEmail from "@/utils/SendEmail";
 import path from "path";
 import ejs from 'ejs';
@@ -71,28 +72,50 @@ const handleSmsNotification = async (notification: NotificationQueueModel) => {
 }
 
 // Handle push notification sending
-// For manual notifications receiver will be null and message will be sent to everyone via topic
+// For manual notifications receiver will be null and message will be sent to everyone via topic.
+// Otherwise receiver is the account id: one queue row per message, sent once to each of its
+// devices (utils/push.ts), with the result recorded.
 const handlePushNotification = async (notification: NotificationQueueModel) => {
     const response: any[] = [];
     const notificationBody = JSON.parse(notification.notificationBody!);
-    if (notification.receiver === null) {
-        response.push(await sendNotificationToTopic('SAATHI_APP_IOS_PROD', notificationBody.title, notificationBody.body));
-        response.push(await sendNotificationToTopic('SAATHI_APP_IOS_TEST', notificationBody.title, notificationBody.body));
-        response.push(await sendNotificationToTopic('SAATHI_APP_ANDROID_PROD', notificationBody.title, notificationBody.body));
-        response.push(await sendNotificationToTopic('SAATHI_APP_ANDROID_TEST', notificationBody.title, notificationBody.body));
+    let failedOnly = false;
+    try {
+        if (notification.receiver === null) {
+            response.push(await sendNotificationToTopic('SAATHI_APP_IOS_PROD', notificationBody.title, notificationBody.body));
+            response.push(await sendNotificationToTopic('SAATHI_APP_IOS_TEST', notificationBody.title, notificationBody.body));
+            response.push(await sendNotificationToTopic('SAATHI_APP_ANDROID_PROD', notificationBody.title, notificationBody.body));
+            response.push(await sendNotificationToTopic('SAATHI_APP_ANDROID_TEST', notificationBody.title, notificationBody.body));
+        }
+
+        if (typeof notification.receiver === 'string') {
+            const result = await pushToUser(Number(notification.receiver), {
+                title: notificationBody.title || 'Shathi',
+                body: notificationBody.body || '',
+                data: notificationBody.data,
+            });
+            response.push(result);
+            // Nothing got through and not because the devices are gone: try again later.
+            failedOnly = result.configured && result.sent === 0 && result.failed > result.removed;
+        }
+    } catch (error) {
+        response.push({ error: (error as Error).message });
+        failedOnly = true;
     }
 
-    if (typeof notification.receiver === 'string') {
-        const fcmTokens = await AppFcmToken.findAll({ where: { idUsers: notification.receiver } });
-        fcmTokens.forEach(async (token) => {
-            response.push(await sendNotif(token.fcmToken, notificationBody.title, notificationBody.body));
-        });
-    }
-
-    notification.response = JSON.stringify(response);
-    notification.status = 'completed';
+    notification.response = JSON.stringify(response).slice(0, 60000);
+    notification.status = failedOnly ? 'failed' : 'completed';
     notification.attempt = notification.attempt + 1;
     await notification.save();
+}
+
+/** What the app opens when a push is tapped (the app's push handler reads `screen` and `type`). */
+function pushDataFor(notificationName: string, data: any): Record<string, string> {
+    const screen = /^(booking_|reinvestment_|project_maturity_)/.test(notificationName)
+        ? 'portfolio'
+        : /^(nid_|phone_verified|email_verified)/.test(notificationName)
+          ? 'profile'
+          : 'home';
+    return { type: notificationName, screen, ...(data?.bookingId ? { bookingRef: String(data.bookingId) } : {}) };
 }
 
 //handle email notification sending
@@ -158,19 +181,21 @@ export async function generateNotification(notificationName: string, notificatio
             });
         }
 
+        // One push per message per account, sent to each of its devices once
+        // (it used to be one per device, each sent to every device).
         if (notificationTemplate?.pushNotificationTemplate) {
-            console.log(notificationTemplate);
-            const fcmTokens = await AppFcmToken.findAll({ where: { idUsers: receiver.idUsers } });
-            fcmTokens.forEach(async (token) => {
+            const devices = await AppFcmToken.count({ where: { idUsers: receiver.idUsers } });
+            if (devices > 0) {
                 await NotificationQueue.create({
                     notificationType: 'push',
-                    receiver: receiver.idUsers,
+                    receiver: String(receiver.idUsers),
                     notificationBody: JSON.stringify({
-                        title: notificationTemplate.pushNotificationTitle,
-                        body: generateNotificationBody(notificationTemplate.pushNotificationTemplate!, notificationData)
+                        title: generateNotificationBody(notificationTemplate.pushNotificationTitle || 'Shathi', notificationData),
+                        body: generateNotificationBody(notificationTemplate.pushNotificationTemplate!, notificationData),
+                        data: pushDataFor(notificationName, notificationData),
                     })
                 });
-            });
+            }
         }
 
         if (notificationTemplate?.emailTemplate && receiver.email && receiver.emailVerified === 'yes') {

@@ -13,6 +13,7 @@ import { Button, Field, FileInput, Input, Required, Select, Textarea } from '@/u
 import { EmptyRow, PageHeader, TableCard, TD, TH, TR } from '@/ui/layout';
 import { ListFooter, ListToolbar, SortTH, filterChips, useListState } from '@/ui/table';
 import { SummaryEditor } from '@/components/projects/ProjectFormParts';
+import PromoteProject from '@/components/notifications/PromoteProject';
 
 interface FormDataType {
     createdBy?: number;
@@ -228,8 +229,11 @@ function ManualNotification() {
 
     return (
         <div className="ui">
-            <PageHeader eyebrow="Content" title="Notifications" description="Send a message to everyone, or to chosen users, by SMS, email or app push." />
+            <PageHeader eyebrow="Content" title="Notifications" description="Promote a project by app push, or send a message to everyone or chosen users by SMS, email or app push." />
 
+            <PromoteProject />
+
+            <h2 className="tw-mb-3 tw-text-base tw-font-semibold tw-text-slate-900">Send a message</h2>
             <form onSubmit={handleSubmit} className="tw-grid tw-grid-cols-1 tw-items-start tw-gap-6 xl:tw-grid-cols-[minmax(0,1fr)_19rem]">
                 <div className="tw-min-w-0 tw-space-y-4">
                     <Card className="tw-p-5">

@@ -14,9 +14,9 @@
  *  - Unset (production): every message is sent exactly as before.
  *  - Set: only listed recipients receive anything. Entries are
  *    comma-separated: phone numbers (matched on their last 10 digits, so
- *    01712…, 8801712… and +8801712… are the same), email addresses, and FCM
- *    topic names. Push to individual device tokens is never sent, because a
- *    token cannot be matched to a person here.
+ *    01712…, 8801712… and +8801712… are the same), email addresses, FCM
+ *    topic names, and `user:<id>` for push to that account's own devices.
+ *    Push to a device token whose account is not listed is never sent.
  *  - Set but empty: nothing is sent at all.
  * Every message held back is logged with the recipient masked and without
  * its body.
@@ -35,9 +35,12 @@ const ENTRIES = (RAW ?? '')
 const phoneKey = (value: string): string => value.replace(/\D/g, '').slice(-10);
 const isPhone = (entry: string): boolean => /^[+\d][\d\s-]{6,}$/.test(entry);
 
+const isUser = (entry: string): boolean => /^user:\d+$/i.test(entry);
+
 const ALLOWED_PHONES = new Set(ENTRIES.filter(isPhone).map(phoneKey));
 const ALLOWED_EMAILS = new Set(ENTRIES.filter((e) => e.includes('@')).map((e) => e.toLowerCase()));
-const ALLOWED_TOPICS = new Set(ENTRIES.filter((e) => !e.includes('@') && !isPhone(e)));
+const ALLOWED_USERS = new Set(ENTRIES.filter(isUser).map((e) => Number(e.split(':')[1])));
+const ALLOWED_TOPICS = new Set(ENTRIES.filter((e) => !e.includes('@') && !isPhone(e) && !isUser(e)));
 
 function mask(value: string): string {
     if (value.includes('@')) {
@@ -74,11 +77,20 @@ export function allowEmail(address: string): boolean {
     return false;
 }
 
-/** Whether a push may be sent to one device token. Never in the sandbox. */
-export function allowDevicePush(token: string): boolean {
+/**
+ * Whether a push may be sent to one device token. In the sandbox only to the
+ * devices of an account listed as `user:<id>`; without the account, never.
+ */
+export function allowDevicePush(token: string, idUsers?: number | null): boolean {
     if (!NOTIFY_SANDBOX) return true;
+    if (idUsers !== undefined && idUsers !== null && ALLOWED_USERS.has(Number(idUsers))) return true;
     held('Push', token ? token.slice(-6) : '(none)');
     return false;
+}
+
+/** In the sandbox, the accounts whose devices may get push; null when there is no sandbox (everyone may). */
+export function sandboxPushUsers(): Set<number> | null {
+    return NOTIFY_SANDBOX ? new Set(ALLOWED_USERS) : null;
 }
 
 /** Whether a push may be sent to an FCM topic. */
@@ -92,6 +104,6 @@ export function allowTopicPush(topic: string): boolean {
 if (NOTIFY_SANDBOX) {
     console.warn(
         `[notify-sandbox] ON: ${ALLOWED_PHONES.size} phone(s), ${ALLOWED_EMAILS.size} email(s), ` +
-        `${ALLOWED_TOPICS.size} topic(s) allowed; everything else is held back.`,
+        `${ALLOWED_TOPICS.size} topic(s), ${ALLOWED_USERS.size} account(s) for push allowed; everything else is held back.`,
     );
 }
