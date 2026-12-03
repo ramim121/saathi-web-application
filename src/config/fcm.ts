@@ -38,7 +38,8 @@ function loadApp(): admin.app.App | null {
     }
 }
 
-function messaging(): admin.messaging.Messaging | null {
+/** The Firebase messaging client, or null when no key is configured. */
+export function messaging(): admin.messaging.Messaging | null {
     if (firebase === undefined) firebase = loadApp();
     return firebase ? firebase.messaging() : null;
 }
